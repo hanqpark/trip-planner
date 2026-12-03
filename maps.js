@@ -18,7 +18,7 @@ function queueFocusPan(index){
  cancelFocusPan();
  if(!follow||!visible()||mapDragging||Date.now()<manualMapUntil||!map||!currentPoints[index]?.pos)return;
  const ticket=panTicket,token=epoch,uid=currentPoints[index].stopUid;
- panTimer=setTimeout(()=>{panTimer=null;if(ticket!==panTicket||token!==epoch||!visible()||!canCall()||!follow||mapDragging||Date.now()<manualMapUntil||focusedIndex!==index||currentPoints[index]?.stopUid!==uid)return;const pos=currentPoints[index]?.pos;if(!pos)return;const center=map.getCenter?.();const lat=typeof center?.lat==="function"?center.lat():center?.lat,lng=typeof center?.lng==="function"?center.lng():center?.lng;if(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat-pos.lat)<.000001&&Math.abs(lng-pos.lng)<.000001)return;map.panTo(pos)},200);
+ panTimer=setTimeout(()=>{panTimer=null;if(ticket!==panTicket||token!==epoch||!visible()||!canCall()||!follow||mapDragging||Date.now()<manualMapUntil||focusedIndex!==index||currentPoints[index]?.stopUid!==uid)return;const pos=currentPoints[index]?.pos;if(!pos)return;const center=map.getCenter?.();const lat=typeof center?.lat==="function"?center.lat():center?.lat,lng=typeof center?.lng==="function"?center.lng():center?.lng;if(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat-pos.lat)<.000001&&Math.abs(lng-pos.lng)<.000001){if(map.getZoom()!==16)map.setZoom(16);return}map.panTo(pos);if(map.getZoom()!==16)map.setZoom(16)},200);
 }
 function wireMapGestures(){
  map.addListener("dragstart",()=>{mapDragging=true;pauseMapFollow()});
