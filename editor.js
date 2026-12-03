@@ -1,3 +1,4 @@
+import { drawMap as drawGoogleMap, clearMap, configureMaps, findPlaces, resetSearch, drawRoutes } from "./maps.js";
 const $=id=>document.getElementById(id);
 const KEY="trip-planner-v1";
 const id=()=>crypto.randomUUID();
@@ -11,7 +12,7 @@ function normalize(raw){
  const out={version:1,title:str(raw.title||"불러온 여행",100),days:[],places:{}}, keys=new Map();
  for(const [key,p] of Object.entries(raw.places)){
   if(!p||typeof p.name!=="string"||!p.name.trim())throw Error("잘못된 장소");
-  const pid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)?key:id();keys.set(key,pid);out.places[pid]={id:pid,name:str(p.name,160),q:str(p.q||p.name,2000),cat:str(p.cat,40),url:str(p.url,2000),note:str(p.note),lat:point(p)?p.lat:null,lon:point(p)?p.lon:null};
+  const pid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)?key:id();keys.set(key,pid);out.places[pid]={id:pid,name:str(p.name,160),q:str(p.q||p.name,2000),cat:str(p.cat,40),url:str(p.url,2000),note:str(p.note),placeId:str(p.placeId,300),lat:point(p)?p.lat:null,lon:point(p)?p.lon:null};
  }
  for(const d of raw.days){
   if(!d||!Array.isArray(d.stops))throw Error("잘못된 날짜");
@@ -23,21 +24,21 @@ function normalize(raw){
  return out;
 }
 // Editor is an in-memory draft. Firestore persistence is managed by cloud.js.
-let state=blank(),active=0,map=null,layer=null,onEdit=()=>{};
+let state=blank(),active=0,onEdit=()=>{},selectedPlaceId="";
 const current=()=>state.days[active];
 function save(){onEdit()}
 export function setEditHandler(fn){onEdit=fn}
-export function loadDraft(value){state=normalize(value);active=0;render();requestAnimationFrame(()=>{if(map)map.invalidateSize();drawMap()})}
+export function loadDraft(value){state=normalize(value);active=0;selectedPlaceId="";resetSearch();$("place-form").reset();render()}
 export function getDraft(){return normalize(state)}
 export function blankTrip(){return blank()}
 export function readLegacy(){const raw=localStorage.getItem(KEY);return raw?normalize(JSON.parse(raw)):null}
-export function clearDraft(){state=blank();active=0;render();$("place-form").reset();if(layer)layer.clearLayers()}
+export function clearDraft(){state=blank();active=0;selectedPlaceId="";$("place-form").reset();clearMap();render()}
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn,disabled=false){const b=el("button",text);b.type="button";b.disabled=disabled;b.onclick=fn;return b}
 function link(text,url){const a=el("a",text);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a}
-function search(p){const q=p.q||p.name;try{const u=new URL(q);if(u.protocol==="https:"&&(u.hostname==="maps.app.goo.gl"||u.hostname==="maps.google.com"||((u.hostname==="www.google.com"||u.hostname==="google.com")&&u.pathname.startsWith("/maps"))))return u.href}catch{}return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:point(p)?p.lat+","+p.lon:q})}
-function query(p){return point(p)?p.lat+","+p.lon:(/^https?:/i.test(p.q)?p.name:p.q||p.name)}
-function directions(ps,mode){const params=new URLSearchParams({api:"1",origin:query(ps[0]),destination:query(ps.at(-1)),travelmode:mode});if(ps.length>2)params.set("waypoints",ps.slice(1,-1).map(query).join("|"));return "https://www.google.com/maps/dir/?"+params}
+function search(p){if(p.placeId)return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:p.name,query_place_id:p.placeId});const q=p.q||p.name;try{const u=new URL(q);if(u.protocol==="https:"&&(u.hostname==="maps.app.goo.gl"||u.hostname==="maps.google.com"||((u.hostname==="www.google.com"||u.hostname==="google.com")&&u.pathname.startsWith("/maps"))))return u.href}catch{}return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:point(p)?p.lat+","+p.lon:q})}
+function query(p){return p.placeId?p.name:point(p)?p.lat+","+p.lon:(/^https?:/i.test(p.q)?p.name:p.q||p.name)}
+function directions(ps,mode){const params=new URLSearchParams({api:"1",origin:query(ps[0]),destination:query(ps.at(-1)),travelmode:mode});if(ps[0].placeId)params.set("origin_place_id",ps[0].placeId);if(ps.at(-1).placeId)params.set("destination_place_id",ps.at(-1).placeId);if(ps.length>2){params.set("waypoints",ps.slice(1,-1).map(query).join("|"));if(ps.slice(1,-1).every(p=>p.placeId))params.set("waypoint_place_ids",ps.slice(1,-1).map(p=>p.placeId).join("|"))}return "https://www.google.com/maps/dir/?"+params}
 function render(){
  $("trip").value=state.title;$("date").value=current().date;$("day-title").value=current().title;
  $("days").replaceChildren(...state.days.map((d,i)=>{const b=button(d.date||"DAY "+(i+1),()=>{active=i;render()});b.className=i===active?"active":"";return b}));
@@ -70,20 +71,18 @@ function render(){
  if(!Object.keys(state.places).length)$("places").append(el("p","아직 등록한 장소가 없습니다.","empty"));
  drawMap();
 }
-function drawMap(){
- if(!window.L){$("map-info").textContent="지도 로딩 대기 중 또는 네트워크 연결 오류";return}
- if(!map){map=L.map("map").setView([20,0],2);L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:19}).addTo(map);layer=L.layerGroup().addTo(map)}
- layer.clearLayers();const coords=[];let prev=null;
- current().stops.forEach((s,i)=>{const p=state.places[s.pid];if(!point(p)){prev=null;return}const xy=[p.lat,p.lon];coords.push(xy);const icon=L.divIcon({className:"pin",html:String(i+1),iconSize:[28,28],iconAnchor:[14,14]});L.marker(xy,{icon}).bindPopup(el("span",p.name)).addTo(layer);if(prev)L.polyline([prev,xy],{color:"#266b58",dashArray:"6 5"}).addTo(layer);prev=xy});
- if(coords.length)map.fitBounds(coords,{padding:[24,24],maxZoom:15});else map.setView([20,0],2);
- $("map-info").textContent=coords.length+" / "+current().stops.length+"개 장소 표시 · 점선은 방문 순서이며 실제 길찾기 경로가 아닙니다.";
-}
+function drawMap(){drawGoogleMap(current().stops.map(s=>({...state.places[s.pid],mode:s.mode})))}
+$("maps-key").onclick=configureMaps;
+$("draw-routes").onclick=drawRoutes;
+$("place-search").onclick=()=>{const form=$("place-form"),q=form.elements.q.value.trim()||form.elements.name.value.trim();if(!q){alert("장소 이름 또는 검색어를 입력하세요.");return}selectedPlaceId="";findPlaces(q,pid=>{selectedPlaceId=pid})};
+$("place-form").elements.q.oninput=()=>{selectedPlaceId="";resetSearch()};
+$("place-form").elements.name.oninput=()=>{selectedPlaceId="";resetSearch()};
 $("trip").oninput=e=>{state.title=str(e.target.value,100);save()};
 $("date").oninput=e=>{current().date=str(e.target.value,50);save()};$("date").onchange=()=>render();
 $("day-title").oninput=e=>{current().title=str(e.target.value,100);save()};
 $("add-day").onclick=()=>{state.days.push(day());active=state.days.length-1;save();render()};
 $("delete-day").onclick=()=>{if(state.days.length>1&&confirm("이 날짜의 일정을 삭제할까요?")){state.days.splice(active,1);active=Math.max(0,active-1);save();render()}};
-$("place-form").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=str(f.get("name"),160).trim();if(!name)return;const lat=f.get("lat"),lon=f.get("lon"),p={id:id(),name,q:str(f.get("q")||name,2000),cat:str(f.get("cat"),40),lat:lat===""?null:Number(lat),lon:lon===""?null:Number(lon)};if((p.lat!==null||p.lon!==null)&&!point(p)){alert("좌표는 위도와 경도를 함께 입력하세요.");return}state.places[p.id]=p;e.target.reset();save();render()};
+$("place-form").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=str(f.get("name"),160).trim();if(!name)return;const lat=f.get("lat"),lon=f.get("lon"),p={id:id(),name,q:str(f.get("q")||name,2000),cat:str(f.get("cat"),40),placeId:selectedPlaceId,lat:lat===""?null:Number(lat),lon:lon===""?null:Number(lon)};if((p.lat!==null||p.lon!==null)&&!point(p)){alert("좌표는 위도와 경도를 함께 입력하세요.");return}state.places[p.id]=p;selectedPlaceId="";resetSearch();e.target.reset();save();render()};
 $("route").onclick=()=>{const s=current().stops;if(s.length<2)return;const mode=s[1].mode;if(s.length>5||s.slice(1).some(x=>x.mode!==mode)||(mode==="transit"&&s.length>2)){alert("혼합 교통수단 또는 여러 경유지가 있는 일정입니다. 각 장소의 ‘이전 장소 → 여기’ 링크를 사용하세요.");return}window.open(directions(s.map(x=>state.places[x.pid]),mode),"_blank","noopener,noreferrer")};
 $("export").onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="trip-planner-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $("import").onclick=()=>$("file").click();
