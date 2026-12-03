@@ -100,3 +100,6 @@ html:has(#planner:not([hidden])){touch-action:pan-x pan-y}
 .photo-credit{font-size:10px;color:var(--muted);line-height:1.4;margin:3px 0 6px;overflow-wrap:anywhere}
 .photo-credit a{font-size:inherit;color:var(--accent);text-decoration:underline}
 .photo-credit[hidden]{display:none!important}
+
+/* v0.8.5: readable status and explicit retry without enlarging photo cards. */
+.photo-retry{border:0;background:transparent;color:var(--accent);font:inherit;text-decoration:underline;padding:2px 3px;min-height:22px;cursor:pointer}
