@@ -112,7 +112,7 @@ function renderRouteCards(){
    if(ride){priorArrival=g.arrival;walkingAfter=0;walkingKnown=true}else if(g.kind==="walk"){if(Number.isFinite(g.duration))walkingAfter+=g.duration;else walkingKnown=false}
   }
   if(r.fare)detail.append(el("p","예상 교통비 "+r.fare,"muted"));
-  if(r.warnings?.length)for(const w of r.warnings)summary.append(el("p",w,"muted"));
+  if(r.warnings?.length)for(const w of r.warnings)summary.append(el("span",w,"route-warning"));
   const providers=new Map((r.attributions||[]).filter(a=>a.name).map(a=>[a.name,a.url]));for(const [name,url] of providers){try{const u=new URL(url);if(u.protocol==="https:"){detail.append(link(name,u.href));continue}}catch{}detail.append(el("small",name,"muted"))}
   detail.append(el("p","Google Maps · "+(r.departureAt?"설정한 출발 시각":"조회 시각")+" 기준 · 실제 이동 전 길찾기 확인","muted"));container.append(detail);
   summary.addEventListener("click",()=>selectStop(i,false));
@@ -134,7 +134,7 @@ function updateScrollFocus(){
  if(best>=0&&best!==focused)selectStop(best)
 }
 function requestScrollFocus(){if(!scrollFrame)scrollFrame=requestAnimationFrame(updateScrollFocus)}
-function routeIdentity(stops){return JSON.stringify([active,current().date,stops.map(s=>{const p=state.places[s.pid];return [s.uid,s.pid,p?.lat,p?.lon,p?.placeId,s.mode,s.departureAt]})])}
+function routeIdentity(stops){return JSON.stringify([active,current().date,stops.map(s=>{const p=state.places[s.pid];return [s.uid,s.pid,p?.lat,p?.lon,p?.placeId,s.mode,s.departureAt||""]})])}
 function render(){
  const panel=$("schedule-pane"),scrollTop=panel.scrollTop;
  $("trip").value=state.title;$("date").value=current().date;$("day-title").value=current().title;
@@ -153,10 +153,10 @@ function render(){
  if(nextIndex>=0){const n=stops[nextIndex],p=state.places[n.pid];next.append(el("span","다음 방문 · "+(n.time||"시간 미정")+" "+p.name),navLink(p,n.mode,"길찾기"))}
  $("stops").replaceChildren();rowNodes.clear();
  if(!stops.length)$("stops").append(el("p","보관함에서 장소를 추가하세요.","empty"));
- if(collapseDone&&complete)$("stops").append(el("p","완료 "+complete+"곳 접힘 · 원래 방문 순서 유지","muted"));
+ if(collapseDone&&complete&&!editing)$("stops").append(el("p","완료 "+complete+"곳 접힘 · 원래 방문 순서 유지","muted"));
  function move(from,to){if(from===to||from<0||to<0||from>=stops.length||to>=stops.length)return;const [s]=stops.splice(from,1);stops.splice(to,0,s);focused=to;save();render()}
  stops.forEach((s,i)=>{
-  if(collapseDone&&s.done)return;
+  if(collapseDone&&s.done&&!editing)return;
   const p=state.places[s.pid],row=el("div",undefined,"item stop-card"+(i===focused?" focused-stop":"")),head=el("div",undefined,"item-title"+(s.done?" done":"")),done=el("input"),transport=el("div",undefined,"transport-card");
   row.dataset.stopIndex=String(i);rowNodes.set(i,{row,transport});
   done.type="checkbox";done.checked=s.done;done.setAttribute("aria-label",p.name+" 방문 완료");done.onchange=()=>{s.done=done.checked;save();render()};
@@ -167,6 +167,7 @@ function render(){
   if(editing){
    const drag=button("↕ 순서",()=>{});drag.draggable=true;drag.setAttribute("aria-label","드래그하여 순서 변경");
    drag.ondragstart=e=>{dragIndex=i;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",String(i))};drag.ondragend=()=>{dragIndex=-1};
+   drag.classList.add("drag-handle");let pointerTarget=-1;drag.onpointerdown=e=>{if(e.pointerType!=="touch"&&e.pointerType!=="pen")return;dragIndex=i;pointerTarget=i;drag.setPointerCapture(e.pointerId);row.classList.add("dragging-stop")};drag.onpointermove=e=>{if(dragIndex!==i||!drag.hasPointerCapture(e.pointerId))return;const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-stop-index]");if(hit){pointerTarget=Number(hit.dataset.stopIndex);for(const [j,entry] of rowNodes)entry.row.classList.toggle("drop-target",j===pointerTarget&&j!==i)}};const clearDrag=()=>{dragIndex=-1;for(const entry of rowNodes.values()){entry.row.classList.remove("dragging-stop","drop-target")}};drag.onpointerup=e=>{if(!drag.hasPointerCapture(e.pointerId))return;drag.releasePointerCapture(e.pointerId);const to=pointerTarget;clearDrag();move(i,to)};drag.onpointercancel=clearDrag;drag.onlostpointercapture=clearDrag;
    row.ondragover=e=>{if(dragIndex>=0)e.preventDefault()};row.ondrop=e=>{e.preventDefault();const from=dragIndex;dragIndex=-1;move(from,i)};
    actions.append(drag,button("↑",()=>move(i,i-1),i===0),button("↓",()=>move(i,i+1),i===stops.length-1),button("삭제",()=>{stops.splice(i,1);save();render()}));
   }
@@ -221,7 +222,7 @@ $("follow-map").onclick=()=>{followMap=!followMap;setFollow(followMap);$("follow
 $("collapse-completed").onclick=()=>{collapseDone=!collapseDone;render()};
 $("schedule-pane").addEventListener("scroll",requestScrollFocus,{passive:true});
 window.addEventListener("scroll",requestScrollFocus,{passive:true});
-setRouteHandler(items=>{routeInfo=new Map(items.filter(x=>x.route).map(x=>[x.uid,x.route]));renderRouteCards()});
+setRouteHandler((items,scope,geometry)=>{if(scope!==activeScope||JSON.stringify([active,current().date,geometry])!==routeIdentity(current().stops))return;routeInfo=new Map(items.filter(x=>x.route).map(x=>[x.uid,x.route]));renderRouteCards()});
 $("copy-place-link").onclick=async()=>{const p=state.places[editingPlaceId];if(!p)return;try{await navigator.clipboard.writeText(search(p));alert("지도 링크를 복사했습니다.")}catch{prompt("지도 링크 복사",search(p))}};
 $("edit-schedule").onclick=()=>{editing=!editing;render()};
 $("place-filter").oninput=renderPlaces;
