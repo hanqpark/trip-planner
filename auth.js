@@ -46,7 +46,7 @@ onAuthStateChanged(auth, async user => {
   setBusy(false);
   if(!user)return;
   try {
-    const {connect}=await import("./cloud.js?v=0.8");
+    const {connect}=await import("./cloud.js?v=0.8.1");
     if(token!==generation)return;
     session=connect(app,user,msg=>{if(token===generation)status.textContent=msg});
   } catch(error){if(token===generation)status.textContent="공유 서비스 연결 실패: "+(error?.message||"unknown");}
