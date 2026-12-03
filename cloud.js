@@ -1,6 +1,6 @@
 import { getFirestore, collection, doc, onSnapshot, runTransaction, serverTimestamp, getDocFromServer } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap, parseDraft } from "./editor.js?v=0.8";
-import { setMapsConfig, clearMapsConfig, setUsageGate } from "./maps.js?v=0.8";
+import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap, parseDraft, resetCompactHeader } from "./editor.js?v=0.8.1";
+import { setMapsConfig, clearMapsConfig, setUsageGate } from "./maps.js?v=0.8.1";
 
 const $=id=>document.getElementById(id);
 const payload=draft=>{const value=JSON.stringify(draft);if(new TextEncoder().encode(value).length>700000)throw Error("여행 데이터가 너무 큽니다. JSON으로 백업하고 분리해 주세요.");return value};
@@ -60,7 +60,7 @@ export function connect(app, user, report){
  function applyView(){
   if(!selected)view="more";
   $("day-bar").hidden=view==="more";
-  $("map-pane").hidden=view!=="map";$("planner").classList.toggle("map-view",view==="map"&&!!selected);
+  if(view!=="map")resetCompactHeader();$("map-pane").hidden=view!=="map";$("planner").classList.toggle("map-view",view==="map"&&!!selected);
   $("schedule-pane").hidden=view!=="map"&&view!=="schedule";
   $("places-pane").hidden=view!=="places";
   $("manage-pane").hidden=view!=="more";
@@ -70,12 +70,12 @@ export function connect(app, user, report){
  }
  function showTab(next){
   if(busy||!valid()||(!selected&&next!=="more"))return;
-  view=next;applyView();
+  if(next!==view)resetCompactHeader(true);view=next;applyView();
   if(view==="map")requestAnimationFrame(()=>{if(valid()&&view==="map")refreshMap()});
   window.scrollTo(0,0);
  }
  for(const t of tabs)$("tab-"+t).onclick=()=>showTab(t);
- $("go-places").onclick=()=>showTab("places");$("hide-map").onclick=()=>showTab("schedule");
+ $("go-places").onclick=()=>showTab("places");
  function authorizedUI(){
   $("account-slot").append($("account-info"));
   $("auth-panel").hidden=true;
