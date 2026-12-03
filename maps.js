@@ -37,13 +37,13 @@ export function fitMap(){cancelFocusPan();if(map&&visible()&&window.google?.maps
 // Layout-only resize: no drawMap, no place lookups, no route scheduler.
 export function resizeMap(){const gm=window.google?.maps;if(!map||!gm||!visible())return;gm.event?.trigger(map,"resize")}
 function pinIcon(gm,active,done){return {path:gm.SymbolPath.CIRCLE,scale:active?16:11,fillColor:done?"#87958d":active?"#205b49":"#527e6d",fillOpacity:1,strokeColor:"#fff",strokeWeight:2,labelOrigin:new gm.Point(0,0)}}
-export function focusMap(index,pan=true){
+export function focusMap(index,pan=true,explicit=false){
  const changed=focusedIndex!==index;if(changed)cancelFocusPan();focusedIndex=index;
  const gm=window.google?.maps;if(!map||!gm||!visible())return;
  for(const [i,m] of markerByIndex){const p=currentPoints[i];m.setTitle(p.name);m.setIcon(pinIcon(gm,i===index,p.done));m.setLabel({text:String(i+1),color:"#fff",fontSize:i===index?"15px":"11px",fontWeight:"700"});m.setZIndex(i===index?1000:10)}
  const p=currentPoints[index];$("map-focus").textContent=p?(index+1)+" / "+currentPoints.length+" · "+p.name:"";
  if(p?.pos){if(!activeNameMarker)activeNameMarker=new gm.Marker({map,clickable:false,zIndex:1100,icon:{path:gm.SymbolPath.CIRCLE,scale:0,strokeOpacity:0,labelOrigin:new gm.Point(0,25)}});activeNameMarker.setPosition(p.pos);activeNameMarker.setLabel({text:String(p.name).slice(0,45),color:"#163d39",fontSize:"12px",fontWeight:"700",className:"route-map-label"});activeNameMarker.setVisible(true)}else activeNameMarker?.setVisible(false);
- if(p?.pos&&pan&&changed)queueFocusPan(index)
+ if(p?.pos&&pan&&(changed||explicit)){if(explicit&&!mapDragging)manualMapUntil=0;queueFocusPan(index)}
  for(const [i,items] of legOverlays){const active=index>0&&i===index;for(const item of items){if(item.kind==="line"){const style=routeLineStyle(item.color,item.pattern,active);item.obj.setOptions(style.main);item.casing.setOptions(style.casing);item.edge.setOptions(style.edge)}else item.obj.setVisible(active)}}
 }
 function scheduleAuto(){if(usageMode==="ready"&&visible()&&!routeBusy&&!rendering)void drawRoutes(false)}
