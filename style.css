@@ -20,3 +20,44 @@
 #google-names p{margin:4px 0}
 .usage-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
 .usage-row strong{font-variant-numeric:tabular-nums}.usage-row progress{width:100%;height:8px;grid-column:1/-1;accent-color:#266b58}.usage-row small{grid-column:1/-1;color:var(--muted)}
+
+/* v0.8: map stays mounted; independent mobile itinerary scrolling */
+.place-card-button{text-decoration:none;min-height:44px}.place-card-button:visited{color:inherit}
+.stop-card{padding:10px 8px;margin:5px 0;border:1px solid var(--line);border-radius:12px;background:#fff;scroll-margin-top:10px}
+.stop-card.focused-stop{border-color:#729d8c;box-shadow:inset 3px 0 #266b58}
+.stop-actions{justify-content:flex-end;gap:6px}.stop-actions .nav-link{flex:1;text-align:center}
+.nav-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:#fff;background:#266b58;border-radius:8px;min-height:40px;padding:7px 12px;font-size:13px;font-weight:600}
+.nav-link:visited{color:#fff}.edit-place{min-width:56px}.stop-card .stop-meta{padding-left:34px}
+.next-stop{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#eaf1ed;border:1px solid #d2e2d9;border-radius:9px;padding:7px 9px;margin:8px 0;font-size:13px;font-weight:600}
+.next-stop .nav-link{flex:none;min-height:34px}
+.transport-card{padding:4px 4px 4px 18px;border-left:2px dashed #b5c3bb;margin:2px 0 2px 15px}
+.transport-details{font-size:12px;color:var(--ink)}.transport-summary{cursor:pointer;padding:5px 7px;background:#f0f4f1;border-radius:8px;overflow-wrap:anywhere}
+.transport-summary strong{margin-right:8px}.transport-chips{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}.transport-chip{border:1px solid #a4aca6;border-radius:4px;padding:2px 5px;color:var(--ink);font-size:11px;background:#fff}
+.transport-step{display:grid;gap:2px;border-left:3px solid #80988a;padding:5px 8px;margin:7px 3px}
+.route-map-label{background:rgba(255,255,255,.95);border:1px solid #d5ded7;border-radius:4px;padding:2px 4px;box-shadow:0 1px 3px #0002}
+#map-focus{margin:2px 0 0;font-weight:600}#map-info{overflow-wrap:anywhere}#travel-summary:empty,#map-focus:empty{display:none}
+@media(max-width:700px) and (min-height:480px){
+ body:has(#planner.map-view:not([hidden])){height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+ body:has(#planner.map-view:not([hidden])) .app-header{flex:none}
+ body:has(#planner.map-view:not([hidden])) .app-header .wrap{padding-top:calc(5px + env(safe-area-inset-top,0px));padding-bottom:5px}
+ body:has(#planner.map-view:not([hidden])) main.wrap{display:flex;flex:1;flex-direction:column;width:100%;min-height:0;padding:6px 8px calc(var(--nav-height) + env(safe-area-inset-bottom,0px));overflow:hidden}
+ #planner.map-view{display:flex;flex-direction:column;flex:1;min-height:0}
+ #planner.map-view .trip-bar,#planner.map-view .day-bar{flex:none;margin-bottom:4px}
+ #planner.map-view #trip-editor{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+ #planner.map-view #map-pane{flex:none;padding:5px 6px;margin-bottom:5px}
+ #planner.map-view #map{height:clamp(116px,28dvh,255px)}
+ #planner.map-view #map-pane .map-heading{gap:4px;margin-bottom:4px}
+ #planner.map-view #map-pane .map-heading h2{font-size:13px}
+ #planner.map-view #map-pane .actions{gap:3px}
+ #planner.map-view #map-pane .map-heading button{font-size:10px;min-height:30px;padding:3px 5px}
+ #planner.map-view #map-info,#planner.map-view #map-focus{font-size:10px;line-height:1.25;margin:3px 1px}
+ #planner.map-view #schedule-pane{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-bottom:0;padding:8px;-webkit-overflow-scrolling:touch}
+ #planner.map-view #status{font-size:10px;line-height:1.3;min-height:0;margin:2px 0}
+ #planner.map-view .trip-controls select{padding:5px 8px}
+ #planner.map-view #days button{min-height:31px;padding:4px 9px;font-size:12px}
+ #planner.map-view #day-summary{font-size:11px}
+ #planner.map-view .heading h2{font-size:14px}
+ #planner.map-view .heading button{font-size:11px;min-height:32px;padding:4px 8px}
+ #planner.map-view .stop-card .stop-meta{padding-left:0}
+ #planner.map-view .stop-actions .nav-link,#planner.map-view .stop-actions button{min-height:36px}
+}
