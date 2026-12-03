@@ -297,6 +297,17 @@ $("collapse-completed").onclick=()=>{collapseDone=!collapseDone;render()};
 window.addEventListener("scroll",()=>{requestScrollFocus();refreshVisiblePhotos()},{passive:true});
 window.addEventListener("resize",refreshVisiblePhotos);
 document.addEventListener("visibilitychange",refreshVisiblePhotos);
+// iOS fallback: cancel only multi-touch viewport zoom outside the interactive map.
+// Keep ordinary scrolling, browser accessibility settings and Google Maps gestures intact.
+function plannerTouchActive(){return !$("planner").hidden&&!$("trip-editor").hidden}
+function insideMap(target){return !$("map-pane").hidden&&!!target?.closest?.("#map")}
+function blockOutsidePinch(e){
+ if(!plannerTouchActive()||!e.cancelable)return;
+ if(e.touches){if(e.touches.length<2||Array.from(e.touches).every(t=>insideMap(t.target)))return}
+ else if(insideMap(e.target))return;
+ e.preventDefault();
+}
+for(const type of ["touchstart","touchmove","gesturestart","gesturechange"])document.addEventListener(type,blockOutsidePinch,{passive:false,capture:true});
 for(const event of ["touchstart","pointerdown","wheel"])$("schedule-pane").addEventListener(event,()=>{explicitFocusUntil=0},{passive:true});
 setRouteHandler((items,scope,geometry)=>{if(scope!==activeScope||JSON.stringify([active,current().date,geometry])!==routeIdentity(current().stops))return;routeInfo=new Map(items.filter(x=>x.route).map(x=>[x.uid,x.route]));renderRouteCards()});
 $("copy-place-link").onclick=async()=>{const p=state.places[editingPlaceId];if(!p)return;try{await navigator.clipboard.writeText(search(p));alert("지도 링크를 복사했습니다.")}catch{prompt("지도 링크 복사",search(p))}};
