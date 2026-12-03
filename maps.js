@@ -14,11 +14,11 @@ let markerHandler=null, routeHandler=null, focusedIndex=-1, follow=true, mapScop
 let panTimer=null,manualMapUntil=0,mapDragging=false,panTicket=0;
 export function cancelFocusPan(){if(panTimer!==null)clearTimeout(panTimer);panTimer=null;panTicket++}
 function pauseMapFollow(ms=1200){cancelFocusPan();manualMapUntil=Date.now()+ms}
-function queueFocusPan(index){
+function queueFocusPan(index,adjustZoom=true){
  cancelFocusPan();
  if(!follow||!visible()||mapDragging||Date.now()<manualMapUntil||!map||!currentPoints[index]?.pos)return;
  const ticket=panTicket,token=epoch,uid=currentPoints[index].stopUid;
- panTimer=setTimeout(()=>{panTimer=null;if(ticket!==panTicket||token!==epoch||!visible()||!canCall()||!follow||mapDragging||Date.now()<manualMapUntil||focusedIndex!==index||currentPoints[index]?.stopUid!==uid)return;const pos=currentPoints[index]?.pos;if(!pos)return;const center=map.getCenter?.();const lat=typeof center?.lat==="function"?center.lat():center?.lat,lng=typeof center?.lng==="function"?center.lng():center?.lng;if(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat-pos.lat)<.000001&&Math.abs(lng-pos.lng)<.000001){if(map.getZoom()!==16)map.setZoom(16);return}map.panTo(pos);if(map.getZoom()!==16)map.setZoom(16)},200);
+ panTimer=setTimeout(()=>{panTimer=null;if(ticket!==panTicket||token!==epoch||!visible()||!canCall()||!follow||mapDragging||Date.now()<manualMapUntil||focusedIndex!==index||currentPoints[index]?.stopUid!==uid)return;const pos=currentPoints[index]?.pos;if(!pos)return;const center=map.getCenter?.();const lat=typeof center?.lat==="function"?center.lat():center?.lat,lng=typeof center?.lng==="function"?center.lng():center?.lng;if(adjustZoom&&map.getZoom()!==16)map.setZoom(16);if(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat-pos.lat)<.000001&&Math.abs(lng-pos.lng)<.000001)return;map.panTo(pos)},200);
 }
 function wireMapGestures(){
  map.addListener("dragstart",()=>{mapDragging=true;pauseMapFollow()});
@@ -28,6 +28,7 @@ function wireMapGestures(){
  surface.addEventListener("pointerup",()=>pauseMapFollow(),{passive:true,capture:true});
  surface.addEventListener("pointercancel",()=>pauseMapFollow(),{passive:true,capture:true});
  surface.addEventListener("wheel",()=>pauseMapFollow(),{passive:true,capture:true});
+ surface.addEventListener("touchmove",e=>{if(e.touches.length>1)pauseMapFollow()},{passive:true,capture:true});
  surface.addEventListener("keydown",e=>{if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","+","-","="].includes(e.key))pauseMapFollow()},true);
 }
 export function setRouteHandler(fn){routeHandler=fn}
@@ -85,7 +86,7 @@ export function focusMap(index,pan=true,explicit=false){
  for(const [i,m] of markerByIndex){const p=currentPoints[i];m.setTitle(p.name);m.setIcon(pinIcon(gm,i===index,p.done));m.setLabel({text:String(i+1),color:"#fff",fontSize:i===index?"15px":"11px",fontWeight:"700"});m.setZIndex(i===index?1000:10)}
  const p=currentPoints[index];$("map-focus").textContent=p?(index+1)+" / "+currentPoints.length+" · "+p.name:"";
  if(p?.pos){if(!activeNameOverlay){activeNameOverlay=createNameOverlay(gm);activeNameOverlay.setPlace(p.pos,p.name);activeNameOverlay.setMap(map)}else activeNameOverlay.setPlace(p.pos,p.name)}else activeNameOverlay?.setPlace(null,"");
- if(p?.pos&&pan&&(changed||explicit)){if(explicit&&!mapDragging)manualMapUntil=0;queueFocusPan(index)}
+ if(p?.pos&&pan&&(changed||explicit)){if(explicit&&!mapDragging)manualMapUntil=0;queueFocusPan(index,changed)}
  for(const [i,items] of legOverlays){const active=index>0&&i===index;for(const item of items){if(item.kind==="line"){const style=routeLineStyle(item.color,item.pattern,active);item.obj.setOptions(style.main);item.casing.setOptions(style.casing);item.edge.setOptions(style.edge)}else item.obj.setVisible(active)}}
 }
 function scheduleAuto(){if(usageMode==="ready"&&visible()&&!routeBusy&&!rendering)void drawRoutes(false)}
