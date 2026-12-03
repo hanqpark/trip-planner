@@ -36,22 +36,18 @@
 .transport-step{display:grid;gap:2px;border-left:3px solid #80988a;padding:5px 8px;margin:7px 3px}
 .route-map-label{background:rgba(255,255,255,.95);border:1px solid #d5ded7;border-radius:4px;padding:2px 4px;box-shadow:0 1px 3px #0002}
 #map-focus{margin:2px 0 0;font-weight:600}#map-info{overflow-wrap:anywhere}#travel-summary:empty,#map-focus:empty{display:none}
+/* v0.8.2: native page scrolling; sticky map stays inside the itinerary parent. */
 @media(max-width:700px) and (min-height:480px){
- body:has(#planner.map-view:not([hidden])){height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
- body:has(#planner.map-view:not([hidden])) .app-header{flex:none}
  body:has(#planner.map-view:not([hidden])) .app-header .wrap{padding-top:calc(5px + env(safe-area-inset-top,0px));padding-bottom:5px}
- body:has(#planner.map-view:not([hidden])) main.wrap{display:flex;flex:1;flex-direction:column;width:100%;min-height:0;padding:6px 8px calc(var(--nav-height) + env(safe-area-inset-bottom,0px));overflow:hidden}
- #planner.map-view{display:flex;flex-direction:column;flex:1;min-height:0}
- #planner.map-view .trip-bar,#planner.map-view .day-bar{flex:none;margin-bottom:4px}
- #planner.map-view #trip-editor{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
- #planner.map-view #map-pane{flex:none;padding:5px 6px;margin-bottom:5px}
+ body:has(#planner.map-view:not([hidden])) main.wrap{width:100%;padding:6px 8px calc(var(--nav-height) + env(safe-area-inset-bottom,0px) + 20px)}
+ #planner.map-view .trip-bar,#planner.map-view .day-bar{margin-bottom:6px}
+ #planner.map-view #map-pane{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;padding:5px 6px;margin-bottom:6px;box-shadow:0 4px 8px #163d3915;overflow:visible}
  #planner.map-view #map{height:clamp(116px,28dvh,255px)}
  #planner.map-view #map-pane .map-heading{gap:4px;margin-bottom:4px}
  #planner.map-view #map-pane .map-heading h2{font-size:13px}
- #planner.map-view #map-pane .actions{gap:3px}
- #planner.map-view #map-pane .map-heading button{font-size:10px;min-height:30px;padding:3px 5px}
  #planner.map-view #map-info,#planner.map-view #map-focus{font-size:10px;line-height:1.25;margin:3px 1px}
- #planner.map-view #schedule-pane{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-bottom:0;padding:8px;-webkit-overflow-scrolling:touch}
+ #planner.map-view #map-focus{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:12.5px;display:block}
+ #planner.map-view #schedule-pane{padding:8px;overflow:visible;margin-bottom:0}
  #planner.map-view #status{font-size:10px;line-height:1.3;min-height:0;margin:2px 0}
  #planner.map-view .trip-controls select{padding:5px 8px}
  #planner.map-view #days button{min-height:31px;padding:4px 9px;font-size:12px}
@@ -82,14 +78,9 @@
 .map-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.map-legend i{display:inline-block;width:21px;height:5px;border-radius:2px}
 .legend-walk{background:repeating-linear-gradient(90deg,#176b56 0 7px,transparent 7px 11px)}.legend-transit{background:#b36a13}.legend-car{background:#5255a5}.legend-unknown{background:repeating-linear-gradient(90deg,#737c82 0 3px,transparent 3px 6px)}
 .route-map-label{background:#fff;border:1px solid #667b70;border-radius:5px;padding:3px 5px;box-shadow:0 1px 4px #10292344;line-height:1.25}
-.compact-header-button{white-space:nowrap;font-size:12px;min-height:32px;padding:4px 8px}
+.compact-header-button{display:none;white-space:nowrap;font-size:12px;min-height:32px;padding:4px 8px}
 @media(max-width:700px) and (min-height:480px){
- #planner.map-view #schedule-pane{overflow-anchor:none}
- body:has(#planner.map-view.compact-map:not([hidden])) .app-header{display:none}
- body:has(#planner.map-view.compact-map:not([hidden])) main.wrap{padding-top:env(safe-area-inset-top,0px)}
- #planner.map-view.compact-map .trip-bar,#planner.map-view.compact-map #day-bar{display:none}
- #planner.map-view.compact-map #map-pane{margin-top:0}
- #planner.map-view #map-pane .map-heading .compact-header-button{font-size:11px;min-height:32px;padding:4px 7px}
+ #planner.map-view #map-pane .map-heading .compact-header-button{display:inline-flex;align-items:center;font-size:11px;min-height:32px;padding:4px 7px}
  #planner.map-view #map-pane .map-heading #map-menu summary{width:34px;height:32px}
  #planner.map-view .map-tools{top:7px;right:7px;gap:6px}
  #planner.map-view .map-tools button{width:38px;height:38px;min-height:38px;padding:7px}
