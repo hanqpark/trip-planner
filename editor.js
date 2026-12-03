@@ -1,4 +1,4 @@
-import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow, resizeMap, cancelFocusPan } from "./maps.js?v=0.8.2";
+import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow, resizeMap, cancelFocusPan } from "./maps.js?v=0.8.3";
 const $=id=>document.getElementById(id);
 const KEY="trip-planner-v1";
 const id=()=>crypto.randomUUID();
@@ -256,7 +256,7 @@ $("draw-routes").onclick=()=>{$("map-menu").open=false;void drawRoutes(true)};
 $("restore-header").onclick=()=>{explicitFocusUntil=0;cancelFocusPan();window.scrollTo({top:0,behavior:reducedMotion()?"instant":"smooth"})};
 window.addEventListener("resize",requestScrollFocus);
 $("fit-map").onclick=fitMap;
-let mapSize=0;$("map-size").onclick=()=>{mapSize=(mapSize+1)%3;const map=$("map");map.dataset.height=["normal","large","small"][mapSize];const b=$("map-size");b.title=["지도 높이 · 기본","지도 높이 · 크게","지도 높이 · 작게"][mapSize];b.setAttribute("aria-label",b.title+" (다음 크기로 변경)");requestAnimationFrame(()=>{resizeMap();requestScrollFocus()})};
+let mapSize=1;$("map-size").onclick=()=>{mapSize=(mapSize+1)%3;const map=$("map");map.dataset.height=["normal","large","small"][mapSize];const b=$("map-size");b.title=["지도 높이 · 보통","지도 높이 · 크게","지도 높이 · 작게"][mapSize];b.setAttribute("aria-label",b.title+" (다음 크기로 변경)");requestAnimationFrame(()=>{resizeMap();requestScrollFocus()})};
 $("follow-map").onclick=()=>{followMap=!followMap;setFollow(followMap);$("follow-map").title="지도 자동 이동 "+(followMap?"ON":"OFF");$("follow-map").setAttribute("aria-label",$("follow-map").title);$("follow-map").setAttribute("aria-pressed",String(followMap))};
 $("collapse-completed").onclick=()=>{collapseDone=!collapseDone;render()};
 window.addEventListener("scroll",requestScrollFocus,{passive:true});
