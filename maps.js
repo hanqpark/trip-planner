@@ -10,7 +10,7 @@ async function reserve(sku,legacy=false){
  if(usageMode!=="ready"||!usageGate)throw Error("API 사용량 설정을 먼저 연결하세요. 더보기 → API 사용량");
  await usageGate(sku);
 }
-let markerHandler=null, routeHandler=null, focusedIndex=-1, follow=true, mapScope="", markerByIndex=new Map(), legOverlays=new Map(),activeNameMarker=null;
+let markerHandler=null, routeHandler=null, focusedIndex=-1, follow=true, mapScope="", markerByIndex=new Map(), legOverlays=new Map(),activeNameOverlay=null;
 let panTimer=null,manualMapUntil=0,mapDragging=false,panTicket=0;
 export function cancelFocusPan(){if(panTimer!==null)clearTimeout(panTimer);panTimer=null;panTicket++}
 function pauseMapFollow(ms=1200){cancelFocusPan();manualMapUntil=Date.now()+ms}
@@ -35,14 +35,56 @@ function notifyRoutes(){routeHandler?.(currentPoints.map((p,i)=>({uid:p.stopUid,
 export function setFollow(value){follow=!!value;cancelFocusPan();if(follow){manualMapUntil=0;queueFocusPan(focusedIndex)}}
 export function fitMap(){cancelFocusPan();if(map&&visible()&&window.google?.maps)fitCurrent(window.google.maps)}
 // Layout-only resize: no drawMap, no place lookups, no route scheduler.
-export function resizeMap(){const gm=window.google?.maps;if(!map||!gm||!visible())return;gm.event?.trigger(map,"resize")}
+export function resizeMap(){const gm=window.google?.maps;if(!map||!gm||!visible())return;gm.event?.trigger(map,"resize");activeNameOverlay?.draw()}
 function pinIcon(gm,active,done){return {path:gm.SymbolPath.CIRCLE,scale:active?16:11,fillColor:done?"#87958d":active?"#205b49":"#527e6d",fillOpacity:1,strokeColor:"#fff",strokeWeight:2,labelOrigin:new gm.Point(0,0)}}
+// DOM overlay offsets are real CSS pixels, independent of the symbol scale.
+// Keep the entire name label outside the active numbered marker, even at map edges.
+function nameLabelPlacement(x,y,width,height,labelWidth,labelHeight){
+ const gap=29,edge=4;
+ if(![x,y,width,height,labelWidth,labelHeight].every(Number.isFinite)||width<=0||height<=0||x<0||y<0||x>width||y>height)return null;
+ const above=y-gap-labelHeight>=edge,below=y+gap+labelHeight<=height-edge;
+ const side=above?"above":below?"below":null;
+ // In a very small viewport with neither side available, hide rather than overlap the pin.
+ if(!side)return null;
+ const half=Math.min(labelWidth/2,Math.max(0,(width-2*edge)/2));
+ const center=Math.max(edge+half,Math.min(width-edge-half,x));
+ return {side,dx:center-x,dy:side==="above"?-gap:gap};
+}
+function createNameOverlay(gm){
+ const overlay=new gm.OverlayView();
+ let node=null,position=null,name="";
+ overlay.onAdd=function(){
+  node=document.createElement("div");node.className="active-place-label";node.textContent=name;node.setAttribute("aria-hidden","true");
+  node.style.visibility="hidden";this.getPanes().floatPane.appendChild(node);
+ };
+ overlay.draw=function(){
+  if(!node)return;
+  const projection=this.getProjection(),surface=map?.getDiv();
+  if(!position||!projection||!surface||!visible()){node.style.visibility="hidden";return}
+  const latLng=new gm.LatLng(position.lat,position.lng);
+  const pixel=projection.fromLatLngToDivPixel(latLng),screen=projection.fromLatLngToContainerPixel(latLng);
+  if(!pixel||!screen){node.style.visibility="hidden";return}
+  node.style.maxWidth=Math.max(0,Math.min(230,surface.clientWidth-8))+"px";
+  const place=nameLabelPlacement(screen.x,screen.y,surface.clientWidth,surface.clientHeight,node.offsetWidth,node.offsetHeight);
+  if(!place){node.style.visibility="hidden";return}
+  node.style.left=pixel.x+place.dx+"px";node.style.top=pixel.y+place.dy+"px";
+  node.dataset.side=place.side;
+  node.style.visibility="visible";
+ };
+ overlay.onRemove=function(){node?.remove();node=null};
+ overlay.setPlace=function(pos,text){
+  position=pos||null;name=String(text||"").slice(0,45);
+  if(node&&node.textContent!==name)node.textContent=name;
+  this.draw();
+ };
+ return overlay;
+}
 export function focusMap(index,pan=true,explicit=false){
  const changed=focusedIndex!==index;if(changed)cancelFocusPan();focusedIndex=index;
  const gm=window.google?.maps;if(!map||!gm||!visible())return;
  for(const [i,m] of markerByIndex){const p=currentPoints[i];m.setTitle(p.name);m.setIcon(pinIcon(gm,i===index,p.done));m.setLabel({text:String(i+1),color:"#fff",fontSize:i===index?"15px":"11px",fontWeight:"700"});m.setZIndex(i===index?1000:10)}
  const p=currentPoints[index];$("map-focus").textContent=p?(index+1)+" / "+currentPoints.length+" · "+p.name:"";
- if(p?.pos){if(!activeNameMarker)activeNameMarker=new gm.Marker({map,clickable:false,zIndex:1100,icon:{path:gm.SymbolPath.CIRCLE,scale:0,strokeOpacity:0,labelOrigin:new gm.Point(0,25)}});activeNameMarker.setPosition(p.pos);activeNameMarker.setLabel({text:String(p.name).slice(0,45),color:"#163d39",fontSize:"12px",fontWeight:"700",className:"route-map-label"});activeNameMarker.setVisible(true)}else activeNameMarker?.setVisible(false);
+ if(p?.pos){if(!activeNameOverlay){activeNameOverlay=createNameOverlay(gm);activeNameOverlay.setPlace(p.pos,p.name);activeNameOverlay.setMap(map)}else activeNameOverlay.setPlace(p.pos,p.name)}else activeNameOverlay?.setPlace(null,"");
  if(p?.pos&&pan&&(changed||explicit)){if(explicit&&!mapDragging)manualMapUntil=0;queueFocusPan(index)}
  for(const [i,items] of legOverlays){const active=index>0&&i===index;for(const item of items){if(item.kind==="line"){const style=routeLineStyle(item.color,item.pattern,active);item.obj.setOptions(style.main);item.casing.setOptions(style.casing);item.edge.setOptions(style.edge)}else item.obj.setVisible(active)}}
 }
@@ -110,7 +152,7 @@ function load(){
 }
 function clearOverlays(){
  for(const obj of [...markers,...lines,...routeLines])obj.setMap(null);
- markers=[];lines=[];routeLines=[];markerByIndex.clear();legOverlays.clear();if(activeNameMarker){activeNameMarker.setMap(null);activeNameMarker=null}info?.close();
+ markers=[];lines=[];routeLines=[];markerByIndex.clear();legOverlays.clear();if(activeNameOverlay){activeNameOverlay.setMap(null);activeNameOverlay=null}info?.close();
 }
 export function clearMap(){
  resetAutoSearch();cancelFocusPan();mapDragging=false;manualMapUntil=0;
@@ -154,7 +196,7 @@ export async function drawMap(stops,scope=""){
   try{
    const gm=await load();await gm.importLibrary("maps");
    if(token!==epoch||!canCall()||!visible())return;
-   if(!map){await reserve("maps",true);if(token!==epoch||!canCall()||!visible())return;map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false,fullscreenControl:false});info=new gm.InfoWindow();wireMapGestures()}
+   if(!map){await reserve("maps",true);if(token!==epoch||!canCall()||!visible())return;map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false,fullscreenControl:false,gestureHandling:"greedy"});info=new gm.InfoWindow();wireMapGestures()}
    const coords=await Promise.all(stops.map(async p=>{
     if(valid(p))return {lat:p.lat,lng:p.lon};
     if(displayed.has(locationKey(p)))return displayed.get(locationKey(p));
@@ -327,7 +369,7 @@ function renderRouteOverlays(gm){
   const i=leg.i+1;if(samePoint(leg))continue;
   const r=routeResult.get(legKey(leg))?.summary;
   const midpoint=path=>path[Math.floor(path.length/2)];
-  const unknown=()=>{const path=[leg.a.pos,leg.b.pos];lineOverlay(gm,path,"#737c82","unknown",i);labelOverlay(gm,{lat:(leg.a.pos.lat+leg.b.pos.lat)/2,lng:(leg.a.pos.lng+leg.b.pos.lng)/2},r?"경로 실패":"미조회","#737c82",i)};
+  const unknown=()=>{lineOverlay(gm,[leg.a.pos,leg.b.pos],"#737c82","unknown",i)};
   if(!r?.ok){unknown();continue}
   const hasSteps=r.segments.length&&r.segments.every(s=>s.path);
   if(hasSteps){
