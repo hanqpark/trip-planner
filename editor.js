@@ -1,5 +1,5 @@
-import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow, resizeMap, cancelFocusPan } from "./maps.js?v=0.8.4";
-import { lookupPhoto, resetPhotoSession } from "./photos.js?v=0.8.4";
+import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow, resizeMap, cancelFocusPan } from "./maps.js?v=0.8.5";
+import { lookupPhoto, photoStatus, resetPhotoSession } from "./photos.js?v=0.8.5";
 const $=id=>document.getElementById(id);
 const KEY="trip-planner-v1";
 const id=()=>crypto.randomUUID();
@@ -93,12 +93,27 @@ function showPhotoCredit(credit,r){
  credit.replaceChildren(el("span",(r.author?r.author+" · ":"")+"사진: "),source,el("span"," · "),license,el("span"," · "+r.provider));
  credit.hidden=false;
 }
-function mountPhoto(box,fallback,url,preview=false,previewStatus=null,credit=null,result=null){
- if(result&&failedPhotoUrls.has(url))return;
+function showPhotoFailure(box,entry,message){
+ if(!box.isConnected||!entry.credit)return;
+ const credit=entry.credit,retry=button("다시 검색",()=>{if(!box.isConnected)return;credit.textContent="사진 검색 중…";searchCardPhoto(box,entry,true)});
+ retry.className="photo-retry";credit.replaceChildren(el("span",message+" · "),retry);credit.hidden=false;
+}
+function mountPhoto(box,fallback,url,preview=false,previewStatus=null,credit=null,result=null,entry=null){
+ if(result&&failedPhotoUrls.has(url)){
+  if(result.original&&result.original!==url&&!failedPhotoUrls.has(result.original)){mountPhoto(box,fallback,result.original,preview,previewStatus,credit,result,entry);return}
+  if(entry)showPhotoFailure(box,entry,"이미지 파일 로딩 실패");return;
+ }
  const img=el("img");img.alt="";img.loading=preview?"eager":"lazy";img.decoding="async";img.referrerPolicy="no-referrer";img.style.opacity="0";
  img.onload=()=>{if(!box.isConnected&&!preview)return;img.style.opacity="1";fallback.hidden=true;if(result)showPhotoCredit(credit,result);if(previewStatus)previewStatus.textContent="사진 표시 확인 완료"};
- img.onerror=()=>{img.remove();fallback.hidden=false;if(result)failedPhotoUrls.add(url);if(credit)credit.hidden=true;if(previewStatus)previewStatus.textContent="사진을 표시할 수 없습니다. 직접 이미지 링크인지 확인하세요."};
+ img.onerror=()=>{img.remove();fallback.hidden=false;if(result){failedPhotoUrls.add(url);if(result.original&&result.original!==url&&!failedPhotoUrls.has(result.original)){mountPhoto(box,fallback,result.original,preview,previewStatus,credit,result,entry);return}if(entry)showPhotoFailure(box,entry,"이미지 파일 로딩 실패")}else if(credit)credit.hidden=true;if(previewStatus)previewStatus.textContent="사진을 표시할 수 없습니다. 직접 이미지 링크인지 확인하세요."};
  box.append(img);img.src=url;
+}
+function searchCardPhoto(box,entry,retry=false){
+ lookupPhoto(entry.p,{retry}).then(result=>{
+  if(!box.isConnected||$("planner").hidden)return;
+  if(result){mountPhoto(box,entry.fallback,result.image,false,null,entry.credit,result,entry);return}
+  showPhotoFailure(box,entry,photoStatus(entry.p));
+ },()=>showPhotoFailure(box,entry,"사진 검색 실패"));
 }
 function scanVisiblePhotos(){
  photoFrame=0;
@@ -111,10 +126,11 @@ function scanVisiblePhotos(){
   const r=box.getBoundingClientRect(),top=box.closest("#schedule-pane")?Math.max(0,stickyBottom):0;
   if(r.bottom<=top||r.top>=viewportBottom||r.right<=0||r.left>=window.innerWidth)continue;
   photoPending.delete(box);
-  lookupPhoto(entry.p).then(result=>{if(result&&box.isConnected&&!$("planner").hidden&& !failedPhotoUrls.has(result.image))mountPhoto(box,entry.fallback,result.image,false,null,entry.credit,result)});
+  searchCardPhoto(box,entry);
  }
 }
 export function refreshVisiblePhotos(){if(!photoFrame)photoFrame=requestAnimationFrame(scanVisiblePhotos)}
+if(typeof ResizeObserver==="function"){const photoLayoutObserver=new ResizeObserver(refreshVisiblePhotos);photoLayoutObserver.observe($("schedule-pane"));photoLayoutObserver.observe($("places-pane"));photoLayoutObserver.observe($("map-pane"))}
 function photoThumb(p,preview=false,previewStatus=null,credit=null){
  const box=el("span",undefined,preview?"photo-thumb preview-thumb":"photo-thumb"),fallback=el("span",categorySymbols[category(p)]||"•","photo-fallback");
  fallback.setAttribute("aria-hidden","true");box.append(fallback);
