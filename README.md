@@ -1,10 +1,18 @@
-# Trip Planner (v0.8.3)
+# Trip Planner (v0.8.4)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
 ## Deploy
 Settings → Pages → Deploy from a branch → main → / (root).
 Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
+
+## v0.8.4 map focus and public image lookup
+- Automatic focus centers the active place at zoom 16 after the existing 200 ms debounce. Manual zoom persists until the next focus change; follow OFF and fit-all behavior remain. No new Google Maps requests.
+- The viewport allows native pan/scroll while the interactive map handles pinch. A non-passive iOS multi-touch fallback only blocks viewport pinch outside the map while the planner is open; the viewport meta tag remains scalable. Actual iOS behavior requires testing.
+- Manual HTTPS photo URLs take priority. Missing photos trigger visible-card-only Openverse search and Wikimedia Commons fallback, with no Google Places Photos, API keys, Firebase Storage, Cloud Functions, or saved photo metadata. The query sends the public place name (Japanese preferred) and region; matching checks Japanese and Korean aliases. For businesses, region evidence is required. Unknown or unsuitable results leave the category icon.
+- Only CC0, PDM, CC BY and CC BY-SA results with supported license links and required author/source data are accepted. Images are limited to known Wikimedia/Flickr hosts and Openverse thumbnails. Visible source and license links are separate from the Google Maps card link. Search metadata is not proof of ownership; check the original source.
+- Session promises deduplicate positive, negative and in-flight results. At most two search jobs run concurrently, 12 requests per provider per rolling minute and 80 per provider per page session. A 429 stops new automatic requests for the session; repeated connection errors disable the failing provider. Rate counters are not persistent and not a shared user quota. Logout clears the search result cache. No saved draft schema or Firestore rules change.
+- Openverse and Wikimedia requests are best-effort: CORS, upstream availability, title matching and licensing can leave some cards without pictures. API references: https://api.openverse.org/v1/ and https://www.mediawiki.org/wiki/API:Imageinfo. No live mobile or browser API smoke test was available.
 
 ## v0.8.3 map label, gestures and default height
 - The active place name uses a non-interactive DOM OverlayView with a fixed 29 CSS-pixel separation from the pin center. It appears above the numbered marker, flips below when the top edge lacks space, and is clamped horizontally to the visible map. If neither vertical side fits, the label is hidden rather than overlapping the number. It updates on map projection changes and explicit resize, without new API requests.
