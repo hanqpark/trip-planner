@@ -1,5 +1,5 @@
 import { getFirestore, collection, doc, onSnapshot, runTransaction, serverTimestamp, getDocFromServer } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap } from "./editor.js";
+import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap, parseDraft } from "./editor.js";
 import { setMapsConfig, clearMapsConfig } from "./maps.js";
 
 const $=id=>document.getElementById(id);
@@ -9,7 +9,35 @@ export function connect(app, user, report){
  const db=getFirestore(app), trips=collection(db,"trips");
  let records=new Map(),selected=null,rev=0,dirty=false,busy=false,online=false,closed=false,unsub=()=>{};
  const status=$("status"), list=$("trip-list");
- let mapsRequested=false, mapsLoading=false;
+ let mapsRequested=false, mapsLoading=false, view="more";
+ const tabs=["map","schedule","places","more"];
+ function applyView(){
+  if(!selected)view="more";
+  $("day-bar").hidden=view==="more";
+  $("map-pane").hidden=view!=="map";
+  $("schedule-pane").hidden=view!=="map"&&view!=="schedule";
+  $("places-pane").hidden=view!=="places";
+  $("manage-pane").hidden=view!=="more";
+  $("trip-settings").hidden=!selected;
+  $("save-trip").hidden=!selected;
+  for(const t of tabs){const b=$("tab-"+t);b.setAttribute("aria-pressed",String(t===view));b.disabled=busy||(t!=="more"&&!selected)}
+ }
+ function showTab(next){
+  if(busy||!valid()||(!selected&&next!=="more"))return;
+  view=next;applyView();
+  if(view==="map")requestAnimationFrame(()=>{if(valid()&&view==="map")refreshMap()});
+  window.scrollTo(0,0);
+ }
+ for(const t of tabs)$("tab-"+t).onclick=()=>showTab(t);
+ $("go-places").onclick=()=>showTab("places");
+ function authorizedUI(){
+  $("account-slot").append($("account-info"));
+  $("auth-panel").hidden=true;
+ }
+ function restoreAuthUI(){
+  $("auth-panel").insertBefore($("account-info"),$("auth-status"));
+  $("auth-panel").hidden=false;
+ }
  clearMapsConfig();
  async function loadMapsConfig(){
   if(!valid()||!online||mapsLoading)return;
@@ -33,6 +61,8 @@ export function connect(app, user, report){
  function syncControls(){
   $("trip-editor").hidden=!selected;
   $("trip-editor").inert=busy;
+  $("manage-pane").inert=busy;
+  applyView();
   list.disabled=busy;
   $("maps-key").disabled=busy||!online||mapsLoading;
   for(const id of ["new-trip","import-legacy","import-trip"])$(id).disabled=busy||!online;
@@ -51,12 +81,12 @@ export function connect(app, user, report){
   list.value=selected||"";
  }
  function openTrip(id){
-  if(!id){selected=null;rev=0;dirty=false;clearDraft();showList();syncControls();text("여행을 선택하거나 새로 만드세요.");return}
+  if(!id){selected=null;rev=0;dirty=false;view="more";$("trip-editor").hidden=true;clearDraft();showList();syncControls();text("여행을 선택하거나 새로 만드세요.");return}
   const rec=records.get(id);if(!rec)throw Error("여행을 찾을 수 없습니다.");
-  const data=JSON.parse(rec.payload);
-  $("trip-editor").hidden=false;
-  loadDraft(data);
-  selected=id;rev=rec.rev;dirty=false;showList();syncControls();text("저장됨 · 다른 기기와 공유 중");
+  const data=parseDraft(JSON.parse(rec.payload)),same=selected===id;
+  selected=id;rev=rec.rev;dirty=false;if(!same)view="map";
+  $("trip-editor").hidden=false;applyView();loadDraft(data,same);
+  showList();syncControls();text("저장됨 · 다른 기기와 공유 중");if(!same)window.scrollTo(0,0);
  }
  function updateStatus(){
   if(!online){text("오프라인 · 변경사항은 저장되지 않습니다.");return}
@@ -82,7 +112,7 @@ export function connect(app, user, report){
  $("new-trip").onclick=()=>execute(async()=>{const name=prompt("새 여행 이름","새 여행");if(name===null||!name.trim())return;const draft=blankTrip();draft.title=name.trim().slice(0,100);await create(draft)});
  $("import-legacy").onclick=()=>execute(async()=>{const draft=readLegacy();if(!draft){text("이 기기에 기존 로컬 여행이 없습니다.");return}if(confirm("기존 로컬 여행을 두 계정이 공유하는 새 여행으로 복사할까요? 원본은 유지됩니다."))await create(draft)});
  $("import-trip").onclick=()=>$("new-trip-file").click();
- $("new-trip-file").onchange=async e=>{const file=e.target.files[0];e.target.value="";if(!file)return;await execute(async()=>{if(file.size>700000)throw Error("백업 파일이 너무 큽니다.");if(!mayLeave())return;const old=selected?getDraft():null;const oldDirty=dirty;let draft;try{loadDraft(JSON.parse(await file.text()));draft=getDraft()}finally{if(old)loadDraft(old);else clearDraft();dirty=oldDirty}await create(draft)})};
+ $("new-trip-file").onchange=async e=>{const file=e.target.files[0];e.target.value="";if(!file)return;await execute(async()=>{if(file.size>700000)throw Error("백업 파일이 너무 큽니다.");const draft=parseDraft(JSON.parse(await file.text()));if(!valid())return;await create(draft)})};
  $("save-trip").onclick=()=>execute(async()=>{
   if(!selected||!dirty)return;
   const key=selected,base=rev,draft=getDraft(),value=payload(draft),ref=doc(trips,key);
@@ -109,7 +139,7 @@ export function connect(app, user, report){
   if(!valid())return;
   if(snap.metadata.fromCache){online=false;updateStatus();syncControls();return}
   online=true;records=new Map(snap.docs.map(d=>[d.id,d.data()]));
-  $("planner").hidden=false;$("planner").inert=false;report("접근 권한 확인 완료 · 공유 여행 연결됨");
+  $("planner").hidden=false;$("planner").inert=false;authorizedUI();report("접근 권한 확인 완료 · 공유 여행 연결됨");
   showList();
   if(!mapsRequested)void loadMapsConfig();
   if(!busy&&!dirty&&selected){try{const rec=records.get(selected);if(!rec)openTrip(null);else if(rec.rev!==rev)openTrip(selected)}catch(e){text(message(e));return}}
@@ -117,13 +147,13 @@ export function connect(app, user, report){
  },error=>{
   if(!valid())return;online=false;
   if(error.code==="permission-denied"||error.code==="unauthenticated"){stop();report(message(error));return}
-  report(message(error));updateStatus();syncControls();
+  report(message(error));text(message(error));syncControls();
  });
  function stop(){
-  closed=true;unsub();window.removeEventListener("beforeunload",beforeUnload);
+  closed=true;unsub();window.removeEventListener("beforeunload",beforeUnload);restoreAuthUI();
   $("planner").hidden=true;$("planner").inert=true;$("trip-editor").hidden=true;
   selected=null;dirty=false;records.clear();showList();clearDraft();clearMapsConfig();setEditHandler(()=>{});$("maps-key").onclick=null;
-  $("new-trip-file").value="";text("");
+  $("new-trip-file").value="";text("");view="more";applyView();
  }
  syncControls();
  return {stop,hasDraft:()=>dirty};
