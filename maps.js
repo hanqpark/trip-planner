@@ -10,7 +10,22 @@ async function reserve(sku,legacy=false){
  if(usageMode!=="ready"||!usageGate)throw Error("API 사용량 설정을 먼저 연결하세요. 더보기 → API 사용량");
  await usageGate(sku);
 }
-let markerHandler=null;
+let markerHandler=null, routeHandler=null, focusedIndex=-1, follow=true, mapScope="", markerByIndex=new Map(), legOverlays=new Map();
+export function setRouteHandler(fn){routeHandler=fn}
+function notifyRoutes(){routeHandler?.(currentPoints.map((p,i)=>({uid:p.stopUid,route:i&&currentPoints[i-1].pos&&p.pos?routeResult.get(legKey({a:currentPoints[i-1],b:p}))?.summary||null:null})))}
+export function setFollow(value){follow=!!value}
+export function fitMap(){if(map&&visible()&&window.google?.maps)fitCurrent(window.google.maps)}
+function pinIcon(gm,active,done){return {path:gm.SymbolPath.CIRCLE,scale:active?16:11,fillColor:done?"#87958d":active?"#205b49":"#527e6d",fillOpacity:1,strokeColor:"#fff",strokeWeight:2,labelOrigin:new gm.Point(0,0)}}
+export function focusMap(index,pan=true){
+ focusedIndex=index;
+ const gm=window.google?.maps;if(!map||!gm||!visible())return;
+ for(const [i,m] of markerByIndex){const p=currentPoints[i];m.setIcon(pinIcon(gm,i===index,p.done));m.setLabel({text:String(i+1),color:"#fff",fontSize:i===index?"15px":"11px",fontWeight:"700"});m.setZIndex(i===index?1000:10)}
+ const p=currentPoints[index];$("map-focus").textContent=p?(index+1)+" / "+currentPoints.length+" · "+p.name:"";
+ if(p?.pos&&pan&&follow){const bounds=map.getBounds();if(!bounds||!bounds.contains(p.pos))map.panTo(p.pos)}
+ for(const [i,items] of legOverlays){const active=i===index||index===0&&i===1;for(const item of items){if(item.kind==="line")item.obj.setOptions({strokeOpacity:item.dashed?0:active?.95:.45,zIndex:active?20:2,icons:item.dashed?[{icon:{path:"M 0,-1 0,1",strokeOpacity:active?.95:.45,scale:2,strokeColor:item.color},offset:"0",repeat:"12px"}]:undefined});else item.obj.setVisible(active)}}
+}
+function scheduleAuto(){if(usageMode==="ready"&&visible()&&!routeBusy&&!rendering)void drawRoutes(false)}
+
 export function setMarkerHandler(fn){markerHandler=fn}
 let activeSearch=0, searchBusy=false, displayedQuery="";
 let rendering=null, routeBusy=false, routeResult=new Map();
@@ -34,8 +49,8 @@ function samePoint({a,b}){return a.pos.lat===b.pos.lat&&a.pos.lng===b.pos.lng}
 function syncRoutes(){
  const b=$("draw-routes"),legs=legsFor(currentPoints).filter(l=>!samePoint(l));
  const pending=legs.some(l=>routeResult.get(legKey(l))?.ok!==true);
- b.disabled=!canCall()||routeBusy||!!rendering||!pending;
- b.textContent=routeBusy?"경로 계산 중…":legs.length&&!pending?"경로 표시 완료":routeResult.size?"실패 구간 재시도":"실제 경로";
+ b.disabled=!canCall()||routeBusy||!!rendering||!legs.length;
+ b.textContent=routeBusy?"경로 계산 중…":pending?"경로 조회 / 재시도":"경로 새로고침";
 }
 
 function status(msg){$("map-info").textContent=msg}
@@ -73,12 +88,12 @@ function load(){
 }
 function clearOverlays(){
  for(const obj of [...markers,...lines,...routeLines])obj.setMap(null);
- markers=[];lines=[];routeLines=[];info?.close();
+ markers=[];lines=[];routeLines=[];markerByIndex.clear();legOverlays.clear();info?.close();
 }
 export function clearMap(){
  resetAutoSearch();
  epoch++;activeSearch++;displayedQuery="";currentPoints=[];lastSignature="";rendering=null;routeResult.clear();wantedLocations.clear();needsFit=false;
- clearOverlays();if(map){map.setCenter({lat:20,lng:0});map.setZoom(2)}
+ mapScope="";focusedIndex=-1;notifyRoutes();clearOverlays();if(map){map.setCenter({lat:20,lng:0});map.setZoom(2)}
  $("place-results").replaceChildren();syncSearch();syncRoutes();status("여행을 선택하세요.")
 }
 const valid=p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
@@ -100,17 +115,18 @@ async function position(p,gm,token){
  locationPending.set(key,task);
  try{return await task}finally{if(locationPending.get(key)===task)locationPending.delete(key)}
 }
-export async function drawMap(stops){
+export async function drawMap(stops,scope=""){
  if(!visible())return;
- const signature=JSON.stringify(stops.map(s=>[s.id,s.stopUid,s.name,s.lat,s.lon,s.placeId,s.mode]));
+ const signature=JSON.stringify([scope,stops.map(s=>[s.id,s.stopUid,s.lat,s.lon,s.placeId,s.mode])]);
  if(rendering?.signature===signature){await rendering.task;if(visible()&&needsFit&&map&&window.google?.maps)fitCurrent(window.google.maps);return}
- if(signature===lastSignature&&map){const gm=window.google?.maps;gm?.event?.trigger(map,"resize");if(needsFit&&gm)fitCurrent(gm);return}
+ if(signature===lastSignature&&map){currentPoints=currentPoints.map((p,i)=>({...stops[i],pos:p.pos}));const gm=window.google?.maps;gm?.event?.trigger(map,"resize");if(needsFit&&gm)fitCurrent(gm);focusMap(focusedIndex,false);notifyRoutes();scheduleAuto();return}
  if(!getKey()){status(configStatus);return}
  const token=++epoch;
  wantedLocations=new Set(stops.filter(p=>!valid(p)&&p.placeId).map(locationKey));
  // Only reuse locations currently displayed by this map. No disk/Firestore cache.
  const displayed=new Map(currentPoints.filter(p=>p.pos&&!valid(p)&&p.placeId).map(p=>[locationKey(p),p.pos]));
- clearOverlays();currentPoints=[];lastSignature="";routeResult.clear();
+ const previous=mapScope===scope?new Map(routeResult):new Map();mapScope=scope;
+ clearOverlays();currentPoints=[];lastSignature="";routeResult.clear();notifyRoutes();
  const work=(async()=>{
   status("Google Maps 불러오는 중…");
   try{
@@ -126,21 +142,21 @@ export async function drawMap(stops){
    // If a tab was hidden while fetching, keep its displayed result ready, without another API request.
    let count=0;
    currentPoints=stops.map((p,i)=>({...p,pos:coords[i]}));
+   for(const leg of legsFor(currentPoints)){const key=legKey(leg);if(previous.has(key))routeResult.set(key,previous.get(key))}
    coords.forEach((pos,i)=>{
     if(!pos)return;
     count++;
-    const marker=new gm.Marker({map,position:pos,label:String(i+1),title:stops[i].name});
-    marker.addListener("click",()=>{if(!visible()||!canCall())return;const p=stops[i];if(markerHandler){markerHandler(p.id,p.stopUid,i);return}const node=document.createElement("div");node.textContent=p.name;info.setContent(node);info.open({map,anchor:marker})});
-    markers.push(marker);
-    if(i&&coords[i-1])lines.push(new gm.Polyline({map,path:[coords[i-1],pos],strokeColor:"#266b58",strokeOpacity:.65,strokeWeight:3}));
+    const marker=new gm.Marker({map,position:pos,icon:pinIcon(gm,i===focusedIndex,stops[i].done),label:{text:String(i+1),color:"#fff",fontWeight:"700",fontSize:"11px"},title:stops[i].name});
+    marker.addListener("click",()=>{if(!visible()||!canCall())return;const p=currentPoints[i];if(!p)return;if(markerHandler){markerHandler(p.id,p.stopUid,i);return}const node=document.createElement("div");node.textContent=p.name;info.setContent(node);info.open({map,anchor:marker})});
+    markers.push(marker);markerByIndex.set(i,marker);
    });
-   fitCurrent(gm);
+   renderRouteOverlays(gm);fitCurrent(gm);focusMap(focusedIndex,false);notifyRoutes();
    lastSignature=signature;
-   status(count+" / "+stops.length+"개 장소 · 현재 선은 방문 순서입니다. 실제 경로는 버튼으로 계산하세요.");
+   status(count+" / "+stops.length+"개 장소 · 실제 경로는 현재 조회 시각 기준");
   }catch(e){if(token===epoch){lastSignature="";status("지도 오류: "+(e.message||"API 설정을 확인하세요."))}}
  })();
  rendering={signature,task:work};syncRoutes();
- try{await work}finally{if(rendering?.task===work){rendering=null;syncRoutes()}}
+ try{await work}finally{if(rendering?.task===work){rendering=null;syncRoutes();scheduleAuto()}}
 }
 // Keep Text Search strictly IDs-only. Address and location are Essentials Place Details.
 export async function findPlaces(query, onChoose){
@@ -229,52 +245,97 @@ export async function showGoogleDetails(pid){
  }catch(e){if(sheetActive(token)){names.textContent=e.message||"상세 조회 실패";if(!container.childElementCount)container.textContent="상세 조회 실패"}}
  finally{detailBusy=false}
 }
-export async function drawRoutes(){
+// Route data lives only in the active map view. Never write it to a draft or browser storage.
+function routeType(step,mode){
+ const vehicle=String(step?.transitDetails?.transitLine?.vehicle?.vehicleType||"").toUpperCase();
+ if(step?.travelMode==="TRANSIT"||step?.transitDetails){
+  if(vehicle.includes("BUS"))return ["버스","#397ca2","bus"];
+  if(vehicle==="SUBWAY"||vehicle==="METRO_RAIL")return ["지하철","#cf9239","subway"];
+  if(/RAIL|TRAIN|TRAM|MONORAIL/.test(vehicle))return ["철도","#6d9746","rail"];
+  return ["대중교통","#748e74","transit"];
+ }
+ if(step?.travelMode==="WALKING"||mode==="walking")return ["도보","#64748b","walk"];
+ return ["차량","#526b79","car"];
+}
+function finite(n){return Number.isFinite(n)&&n>=0?n:null}
+function pathArray(path){return Array.isArray(path)&&path.length>1?path:null}
+function summarizeRoute(route,mode){
+ const steps=(route.legs||[]).flatMap(l=>l.steps||[]);
+ const segments=steps.map(step=>{
+  const [type,fallback,kind]=routeType(step,mode),t=step.transitDetails,line=t?.transitLine;
+  const color=/^#[0-9a-f]{6}$/i.test(line?.color||"")?line.color:fallback;
+  return {type,kind,color,line:line?.shortName||line?.name||"",duration:finite(step.staticDurationMillis),distance:finite(step.distanceMeters),from:t?.departureStop?.name||"",to:t?.arrivalStop?.name||"",headsign:t?.headsign||"",departure:t?.departureTime instanceof Date?t.departureTime.getTime():null,arrival:t?.arrivalTime instanceof Date?t.arrivalTime.getTime():null,agency:(line?.agencies||[]).map(a=>({name:a.name||"",url:String(a.url||"")})),path:pathArray(step.path)};
+ });
+ const rides=segments.filter(s=>["bus","subway","rail","transit"].includes(s.kind));
+ let transfers=rides.length?rides.length-1:0;
+ // Merge consecutive walking instructions into a single readable segment.
+ const groups=[];for(const s of segments){const prev=groups.at(-1);if(s.kind==="walk"&&prev?.kind==="walk"){prev.duration=prev.duration===null||s.duration===null?null:prev.duration+s.duration;prev.distance=prev.distance===null||s.distance===null?null:prev.distance+s.distance}else groups.push({...s,path:undefined})}
+ const fare=route.travelAdvisory?.localizedTransitFare?.text||route.travelAdvisory?.localizedTransitFare||"";
+ return {ok:true,mode,duration:finite(route.durationMillis),distance:finite(route.distanceMeters),segments,groups,transfers:mode==="transit"&&rides.length?transfers:null,path:pathArray(route.path),fare:typeof fare==="string"?fare:"",warnings:(route.warnings||[]).map(String),attributions:rides.flatMap(s=>s.agency),computedAt:Date.now()};
+}
+function lineOverlay(gm,path,color,dashed,index){
+ const obj=new gm.Polyline({map,path,strokeColor:color,strokeOpacity:dashed?0:.65,strokeWeight:dashed?3:5,icons:dashed?[{icon:{path:"M 0,-1 0,1",strokeOpacity:.65,scale:2,strokeColor:color},offset:"0",repeat:"12px"}]:undefined});
+ routeLines.push(obj);const list=legOverlays.get(index)||[];list.push({kind:"line",obj,color,dashed});legOverlays.set(index,list)
+}
+function labelOverlay(gm,pos,text,color,index,small=false){
+ if(!pos||!text)return;
+ const obj=new gm.Marker({map,position:pos,clickable:false,visible:false,zIndex:200,icon:{path:gm.SymbolPath.CIRCLE,scale:small?4:0,fillColor:"#fff",fillOpacity:1,strokeColor:color,strokeWeight:2,labelOrigin:new gm.Point(0,small?-12:-8)},label:{text,color:"#163d39",fontSize:"11px",fontWeight:"600",className:"route-map-label"}});
+ routeLines.push(obj);const list=legOverlays.get(index)||[];list.push({kind:"label",obj});legOverlays.set(index,list)
+}
+function minutes(ms){return ms===null?"시간 미제공":Math.max(1,Math.round(ms/60000))+"분"}
+function renderRouteOverlays(gm){
+ for(const o of routeLines)o.setMap(null);routeLines=[];legOverlays.clear();
+ for(const leg of legsFor(currentPoints)){
+  const i=leg.i+1;if(samePoint(leg))continue;
+  const r=routeResult.get(legKey(leg))?.summary;
+  if(!r?.ok){lineOverlay(gm,[leg.a.pos,leg.b.pos],"#a4aca6",true,i);continue}
+  const hasSteps=r.segments.length&&r.segments.every(s=>s.path);
+  if(hasSteps){for(const seg of r.segments){
+   lineOverlay(gm,seg.path,seg.color,seg.kind==="walk",i);
+   if(seg.from)labelOverlay(gm,seg.path[0],seg.from,seg.color,i,true);
+   if(seg.to)labelOverlay(gm,seg.path.at(-1),seg.to,seg.color,i,true);
+   if(seg.kind!=="walk")labelOverlay(gm,seg.path[Math.floor(seg.path.length/2)],(seg.line||seg.type)+" "+minutes(seg.duration),seg.color,i)
+  }}else if(r.path){lineOverlay(gm,r.path,routeType(null,r.mode)[1],r.mode==="walking",i)}
+  else{lineOverlay(gm,[leg.a.pos,leg.b.pos],"#a4aca6",true,i)}
+  const path=r.path||r.segments.find(s=>s.path)?.path;
+  if(path)labelOverlay(gm,path[Math.floor(path.length/2)],(r.mode==="transit"?"대중교통":r.mode==="walking"?"도보":"차량")+" "+minutes(r.duration),"#266b58",i);
+ }
+ focusMap(focusedIndex,false)
+}
+export async function drawRoutes(manual=true){
  if(!canCall()||!visible()||!map||routeBusy||rendering)return;
+ if(!manual&&usageMode!=="ready")return;
  const token=epoch,legs=legsFor(currentPoints).filter(l=>!samePoint(l));
  const pending=new Map();
- for(const leg of legs){const key=legKey(leg);if(routeResult.get(key)?.ok!==true&&!pending.has(key))pending.set(key,leg)}
+ for(const leg of legs){const key=legKey(leg);if(!routeResult.has(key)||(manual&&routeResult.get(key)?.ok!==true))pending.set(key,leg)}
+ if(manual&&!pending.size&&legs.length){if(!confirm("현재 일정의 실제 경로를 다시 조회할까요?"))return;for(const leg of legs)pending.set(legKey(leg),leg)}
  if(!pending.size){syncRoutes();return}
- if(pending.size>20){status("경로 계산은 한 번에 최대 20개 고유 구간입니다.");return}
- if(!confirm(pending.size+"개 미계산 구간의 실제 경로를 요청할까요? Google Maps API 사용량에 반영됩니다."))return;
- routeBusy=true;syncRoutes();
- for(const l of lines)l.setMap(null);
- let processed=0;
+ if(pending.size>20){status("경로 계산은 한 번에 최대 20개 고유 구간입니다. 일정을 나누세요.");return}
+ if(manual&&!confirm(pending.size+"개 구간의 실제 경로를 조회할까요?"))return;
+ routeBusy=true;syncRoutes();let processed=0;
  try{
   const gm=await load(),{Route}=await gm.importLibrary("routes");
   for(const [key,leg] of pending){
    if(token!==epoch||!canCall()||!visible())return;
-   const previous=routeResult.get(key);
-   if(previous){for(const p of previous.polys)p.setMap(null);routeLines=routeLines.filter(p=>!previous.polys.includes(p));routeResult.delete(key)}
    try{
     await reserve("routes",true);if(token!==epoch||!canCall()||!visible())return;
-    const {routes}=await Route.computeRoutes({origin:leg.a.pos,destination:leg.b.pos,travelMode:({walking:"WALKING",transit:"TRANSIT",driving:"DRIVING"})[leg.b.mode]||"WALKING",fields:["path"]});
+    const mode=leg.b.mode||"walking";
+    const fields=["path","durationMillis","distanceMeters","legs","warnings"];
+    if(mode==="transit")fields.push("travelAdvisory");
+    const {routes}=await Route.computeRoutes({origin:leg.a.pos,destination:leg.b.pos,travelMode:({walking:"WALKING",transit:"TRANSIT",driving:"DRIVING"})[mode]||"WALKING",fields});
     if(token!==epoch||!canCall())return;
     if(!routes?.length)throw Error("경로 없음");
-    const polys=routes[0].createPolylines();for(const poly of polys){poly.setMap(map);routeLines.push(poly)}
-    routeResult.set(key,{ok:true,polys});
-   }catch{
+    routeResult.set(key,{ok:true,summary:summarizeRoute(routes[0],mode)});
+   }catch(e){
     if(token!==epoch||!canCall())return;
-    const poly=new gm.Polyline({map,path:[leg.a.pos,leg.b.pos],strokeColor:"#999",strokeOpacity:.7,strokeWeight:2});
-    routeLines.push(poly);routeResult.set(key,{ok:false,polys:[poly]});
+    routeResult.set(key,{ok:false,summary:{ok:false,mode:leg.b.mode,error:e?.message||"경로 조회 실패"}});
    }
-   processed++;status("실제 경로 계산 "+processed+"/"+pending.size);
+   processed++;renderRouteOverlays(gm);notifyRoutes();status("실제 경로 계산 "+processed+"/"+pending.size);
   }
  }catch(e){if(token===epoch)status("경로 요청 실패: "+(e.message||"Routes API 설정을 확인하세요."))}
  finally{
   routeBusy=false;
-  if(token===epoch){
-   const unique=new Set(legs.map(legKey)),success=[...unique].filter(k=>routeResult.get(k)?.ok===true).length;
-   const failed=[...unique].filter(k=>routeResult.get(k)?.ok===false).length;
-   const remaining=unique.size-success-failed;
-   // Restore straight lines for legs not yet processed, while keeping computed routes.
-   let lineIdx=0;
-   for(let i=1;i<currentPoints.length;i++){
-    const a=currentPoints[i-1],b=currentPoints[i];if(!a.pos||!b.pos)continue;
-    lines[lineIdx++]?.setMap(routeResult.has(legKey({a,b}))?null:map);
-   }
-   status("실제 경로 "+success+"개 · 실패 "+failed+"개 · 미계산 "+remaining+"개 (회색/직선) · 대중교통은 계산 시각 기준");
-  }
-  syncRoutes();
+  if(token===epoch){const unique=new Set(legs.map(legKey)),success=[...unique].filter(k=>routeResult.get(k)?.ok===true).length;status("실제 경로 "+success+"/"+unique.size+"구간 · 실패/미조회는 점선 · 대중교통은 조회 시각 기준");notifyRoutes()}
+  syncRoutes();if(token!==epoch)scheduleAuto()
  }
 }
