@@ -1,28 +1,37 @@
-// Browser-only Maps configuration; never put an unrestricted key in source control.
-const KEY="trip-planner-maps-browser-key-v1";
+// Shared browser key is read from Firestore after server-confirmed authorization.
+// It is not a secret credential; never persist it in localStorage or source control.
 const $=id=>document.getElementById(id);
-let loader=null, map=null, markers=[], lines=[], routeLines=[], epoch=0, currentPoints=[], lastSignature="", info=null;
+let loader=null, loadedKey="", browserKey="", configStatus="지도 설정 확인 중…", authFailed=false;
+let map=null, markers=[], lines=[], routeLines=[], epoch=0, currentPoints=[], lastSignature="", info=null;
 let activeSearch=0;
 function status(msg){$("map-info").textContent=msg}
-function getKey(){try{return localStorage.getItem(KEY)||""}catch{return ""}}
-export function configureMaps(){
- const value=prompt("Google Maps 전용 API 키를 입력하세요. 웹사이트 및 API 제한 설정을 먼저 확인하세요.",getKey());
- if(value===null)return;
- const key=value.trim();
- if(!/^AIza[0-9A-Za-z_-]{35}$/.test(key)){alert("Google Maps API 키 형식을 확인하세요.");return}
- try{localStorage.setItem(KEY,key)}catch{alert("브라우저 저장소를 사용할 수 없습니다.");return}
- location.reload();
+function getKey(){return browserKey}
+try{localStorage.removeItem("trip-planner-maps-browser-key-v1")}catch{}
+export function setMapsConfig(key, message=""){
+ const next=typeof key==="string"?key.trim():"";
+ const valid=/^AIza[0-9A-Za-z_-]{35}$/.test(next);
+ browserKey=valid?next:"";
+ configStatus=message||(!valid?"Firestore config/maps의 browserApiKey를 확인하세요.":"지도 설정 연결 완료");
+ if(valid&&loadedKey&&loadedKey!==next){browserKey="";configStatus="지도 키가 변경되었습니다. 페이지를 새로고침하세요."}
+ lastSignature="";
+ $("place-search").disabled=!browserKey;
+ $("draw-routes").disabled=true;
+ if(!browserKey)clearMap();
+ status(configStatus);
 }
+export function clearMapsConfig(){setMapsConfig(null,"지도 설정 확인 중…")}
 function load(){
- if(loader)return loader;
  const key=getKey();
- if(!key)return Promise.reject(Error("지도 키 설정 버튼에서 Google Maps 전용 키를 등록하세요."));
+ if(!key)return Promise.reject(Error(configStatus));
+ if(authFailed)return Promise.reject(Error("Google Maps 인증 실패 · 설정 확인 후 새로고침하세요."));
+ if(loader)return loader;
+ loadedKey=key;
  loader=new Promise((resolve,reject)=>{
   const script=document.createElement("script");
   const cb="tripPlannerMapsReady";
   const timer=setTimeout(()=>{delete window[cb];reject(Error("지도 로딩 시간 초과"));},20000);
   window[cb]=()=>{clearTimeout(timer);delete window[cb];resolve(window.google.maps)};
-  window.gm_authFailure=()=>{clearTimeout(timer);status("Google Maps 인증 실패 · API 제한, 결제 계정 및 키를 확인하세요.");reject(Error("지도 인증 실패"))};
+  window.gm_authFailure=()=>{authFailed=true;clearTimeout(timer);status("Google Maps 인증 실패 · API 제한, 결제 계정 및 키를 확인하세요.");reject(Error("지도 인증 실패"))};
   script.onerror=()=>{clearTimeout(timer);delete window[cb];reject(Error("지도 스크립트 로딩 실패"))};
   script.async=true;script.src="https://maps.googleapis.com/maps/api/js?"+new URLSearchParams({key,v:"weekly",loading:"async",callback:cb,language:"ko"});
   document.head.append(script);
@@ -50,14 +59,14 @@ export async function drawMap(stops){
  if(signature===lastSignature&&map)return;
  lastSignature=signature;
  const token=++epoch;clearOverlays();currentPoints=[];$("draw-routes").disabled=true;
- if(!getKey()){status("지도 키가 아직 등록되지 않았습니다.");return}
+ if(!getKey()){lastSignature="";status(configStatus);return}
  status("Google Maps 불러오는 중…");
  try{
   const gm=await load();await gm.importLibrary("maps");
-  if(token!==epoch)return;
+  if(token!==epoch||!getKey()||authFailed)return;
   if(!map){map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false});info=new gm.InfoWindow()}
   const coords=await Promise.all(stops.map(async p=>{try{return await position(p,gm)}catch{return valid(p)?{lat:p.lat,lng:p.lon}:null}}));
-  if(token!==epoch)return;
+  if(token!==epoch||!getKey()||authFailed)return;
   const bounds=new gm.LatLngBounds();let count=0;
   currentPoints=stops.map((s,i)=>({...s,pos:coords[i]}));
   coords.forEach((pos,i)=>{
@@ -80,7 +89,7 @@ export async function findPlaces(query, onChoose){
  try{
   const gm=await load(),{Place}=await gm.importLibrary("places");
   const {places}=await Place.searchByText({textQuery:query.trim(),fields:["id","displayName","formattedAddress"],maxResultCount:5,language:"ko"});
-  if(token!==activeSearch||$("trip-editor").hidden)return;
+  if(token!==activeSearch||!getKey()||$("trip-editor").hidden)return;
   results.replaceChildren();
   for(const p of places||[]){
    const row=document.createElement("div");row.className="item";
@@ -95,7 +104,7 @@ export async function findPlaces(query, onChoose){
 }
 export function resetSearch(){activeSearch++;$("place-results").replaceChildren()}
 export async function drawRoutes(){
- if(!map||!currentPoints.length)return;
+ if(!getKey()||!map||!currentPoints.length)return;
  const token=epoch, pts=currentPoints.slice(), legs=pts.slice(1).map((p,i)=>({a:pts[i],b:p,i})).filter(x=>x.a.pos&&x.b.pos);
  if(!legs.length)return;
  if(legs.length>20){status("경로 계산은 한 번에 최대 20개 구간입니다.");return}
@@ -107,10 +116,10 @@ export async function drawRoutes(){
  try{
   const gm=await load(),{Route}=await gm.importLibrary("routes");
   for(const leg of legs){
-   if(token!==epoch)return;
+   if(token!==epoch||!getKey())return;
    try{
     const {routes}=await Route.computeRoutes({origin:leg.a.pos,destination:leg.b.pos,travelMode:({walking:"WALKING",transit:"TRANSIT",driving:"DRIVING"})[leg.b.mode]||"WALKING",fields:["path"]});
-    if(token!==epoch)return;
+    if(token!==epoch||!getKey())return;
     if(!routes?.length)throw Error("경로 없음");
     for(const poly of routes[0].createPolylines()){poly.setMap(map);routeLines.push(poly)}
     success++;
