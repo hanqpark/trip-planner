@@ -89,3 +89,7 @@
 
 .map-shell:has(#map[data-height=small]) .map-tools{flex-direction:row}
 @media(max-width:700px) and (min-height:480px){.map-shell:has(#map[data-height=small]) .map-tools button{width:34px;height:34px;min-height:34px;padding:6px}}
+
+/* v0.8.3: active place label positioned in pixel space, independently of marker scaling. */
+.active-place-label{position:absolute;z-index:1;pointer-events:none;box-sizing:border-box;width:max-content;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#163d39;border:1px solid #667b70;border-radius:6px;padding:4px 7px;box-shadow:0 1px 4px #10292344;font:700 12px/1.25 system-ui,-apple-system,sans-serif;transform:translate(-50%,-100%)}
+.active-place-label[data-side=below]{transform:translate(-50%,0)}
