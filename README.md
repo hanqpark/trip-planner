@@ -1,4 +1,4 @@
-# Trip Planner (v0.5.2)
+# Trip Planner (v0.6)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
@@ -21,8 +21,15 @@ Enable Google authentication and authorize hanqpark.github.io in Firebase Consol
 - Existing local trips remain on the original device until the user explicitly chooses to import them. JSON backups may contain private data; never commit them.
 - Maps use Google Maps JavaScript API, numbered markers, optional user-supplied coordinates and Google Place IDs. Place Search is explicit; route calculation is explicit and limited to 20 legs per request. Google route geometry and place details are not persisted in Firestore. Transit routes use current departure time.
 
+## Bilingual place cards and image links (v0.6)
+- Places retain the existing Korean `name` field and may include optional `nameJa` and `photoUrl`. Older backups remain compatible; Japanese text is searchable and is preferred for explicit location search when present.
+- Place names and thumbnails in the itinerary and library open a native modal bottom sheet, as do map markers. The selected stop's time, transport mode and note can be edited together with the shared place. Other visits keep their own stop-specific fields.
+- Editing/translating a name or adding a photo preserves the linked location; to move a place, search and choose a new candidate or enter coordinates. Editing the region invalidates the old location.
+- Photos are user-supplied HTTPS image URLs only, with optional explicit preview, lazy thumbnails, no-referrer requests, and category fallback if missing or broken. Use images you have permission to display. External hosts receive image requests and may block hotlinking, change or remove their images. No Firebase Storage, Google Places Photos API, image proxy or image binary storage is used. API-key-bearing URLs and common Google Maps API image endpoints are rejected. URL values are not proof of image ownership or availability.
+- "Apply" in the sheet updates the in-memory trip draft; the top Save button still commits it to Firestore with revision checks. A remote reload can close an unsubmitted sheet, so apply changes before switching devices.
+
 ## Place registration
-Enter a user-supplied name and optional area/address. Search combines both terms and requests only `id` from Text Search (Essentials IDs Only, no-charge SKU). At most five unique candidates are shown; the first candidate's address is retrieved automatically via Place Details Essentials (`formattedAddress`), and other candidate addresses are fetched only on explicit inspection. Confirm the exact listing via the Google Maps link if addresses alone are ambiguous. Select a candidate, then save; only the user-entered name/area and Place ID are saved, not the returned address or coordinates. Location lookup for displaying pins uses `location` (Place Details Essentials). The form also permits explicitly confirmed unlinked registration and optional manual coordinates under Advanced settings.
+Enter a user-supplied Korean name, optional Japanese name and optional area/address. Search prefers the Japanese name if present and combines it with the area and requests only `id` from Text Search (Essentials IDs Only, no-charge SKU). At most five unique candidates are shown; the first candidate's address is retrieved automatically via Place Details Essentials (`formattedAddress`), and other candidate addresses are fetched only on explicit inspection. Confirm the exact listing via the Google Maps link if addresses alone are ambiguous. Select a candidate, then save; only the user-entered name/area and Place ID are saved, not the returned address or coordinates. Location lookup for displaying pins uses `location` (Place Details Essentials). The form also permits explicitly confirmed unlinked registration and optional manual coordinates under Advanced settings.
 Existing places can be edited by name, area or location while keeping their itinerary references and notes. Changing name/area invalidates the old location; changing coordinates clears the old Place ID. Legacy backups without an area field remain supported. No Geocoding API or Text Search Pro fields are required. See [Google's Place Class Data Fields](https://developers.google.com/maps/documentation/javascript/place-class-data-fields) and [Text Search](https://developers.google.com/maps/documentation/javascript/place-search) for SKU definitions. Actual billing depends on the project and Google's pricing.
 
 ## Maps request optimization
