@@ -1,4 +1,4 @@
-# Trip Planner (v0.8.1)
+# Trip Planner (v0.8.2)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
@@ -6,7 +6,14 @@ Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 Settings → Pages → Deploy from a branch → main → / (root).
 Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
 
-## v0.8.1 map readability and compact header
+## v0.8.2 native sticky scrolling and focused route
+- Phone layout uses the native document scroller, not a separately scrolling schedule or a collapsed header. App title, trip selector and date row keep their normal height and scroll out naturally. The map panel sticks to the safe-area top while the itinerary scrolls underneath it. The bottom navigation remains fixed. Scroll to the top or tap "맨 위" to restore the header. No resize event or map redraw is needed for scrolling. This supersedes the v0.8/v0.8.1 mobile layout and compact-header behavior below.
+- Focus is selected from itinerary cards actually visible below the sticky map and above the bottom tabs. Pin clicks scroll the selected card beneath the map, with a short focus lock to avoid selecting intermediate cards during programmatic scrolling. Selecting the first displayed stop returns to the top. Reduced-motion preference disables smooth page scrolling.
+- Only the incoming leg of the focused stop displays route-duration, station, line, transfer and unqueried/failed labels. The first stop has no incoming leg, so all route labels are hidden. All route strokes remain visible with the high-contrast styling from v0.8.1.
+- When Auto follow is enabled, a changed focus requests a center pan after 200 ms, even if the pin is already within the viewport. Later selections cancel earlier scheduled pans; zoom is not changed. User drag/gesture input cancels pending automatic movement and suppresses new automatic pans for 1.2 seconds after interaction. Explicit pin selection can recenter after the gesture. Fit all, tab/date/trip changes, and disabling auto follow cancel pending movements. Google Maps determines actual pan animation for large distances.
+- Scroll, label visibility and focus pans do not call route/place APIs or recreate the map. Existing quota rules and persisted trip schema remain unchanged. Local module URLs are versioned v0.8.2. Mock validation covers debounce, cancellation, focused labels, sticky-aware selection, and DOM/module compatibility; actual iPhone Safari/Chrome rendering still needs device verification.
+
+## v0.8.1 map readability and compact header (historical)
 - All routes have a white halo and dark outline. Walking uses thick green dashes; unknown/failed legs use shorter gray dashes and an explicit label. Official transit line colors remain intact, with stronger fallback colors. Nonfocused routes remain high contrast. All leg totals remain visible; detailed stations and individual mode labels show on the focused leg. Consecutive walking steps share a label.
 - External Maps searches and directions now prefer Japanese name + region, Korean name + region, or user-authored textual search query, with Place ID when available. Coordinates are only a fallback for unnamed places. Existing embedded map coordinates and saved data are unchanged. A previously saved Google Maps URL is not used in place of the named query.
 - On phones (up to 700px wide and at least 480px high), scrolling sufficiently down the independent itinerary hides the app header, trip selection, and date row. Returning to the top restores them. Short lists keep the header visible to avoid scroll-height oscillation. The compact header has a manual Travel/date restore button to access date selection and Save. Switching tabs/trips/dates resets the header.
