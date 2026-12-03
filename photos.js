@@ -3,7 +3,8 @@
 const LICENSES=new Set(["cc0","pdm","by","by-sa"]);
 const clean=s=>String(s??"").normalize("NFKC").trim();
 const canon=s=>clean(s).toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
-const htmlText=s=>{const d=new DOMParser().parseFromString(String(s??""),"text/html");return (d.body.textContent||"").trim().slice(0,240)};
+// Metadata is untrusted: strip markup without constructing an HTML document or fetching resources.
+const htmlText=s=>String(s??"").replace(/<[^>]*>/g," ").replace(/&(?:amp|quot|apos|lt|gt|nbsp|#39);/g,m=>({"&amp;":"&","&quot;":'"',"&apos;":"'","&#39;":"'","&lt;":"<","&gt;":">","&nbsp;":" "})[m]||" ").replace(/\s+/g," ").trim().slice(0,240);
 function https(value,hosts=null){
  try{const u=new URL(value);if(u.protocol!=="https:"||u.username||u.password||u.port||hosts&&!hosts(u.hostname))return "";return u.href}catch{return ""}
 }
@@ -52,7 +53,8 @@ function openverseCandidate(r){
  if(!license||!source||(["by","by-sa"].includes(license.key)&&!author))return null;
  const original=https(r.url,mediaHost);if(!original)return null;
  // Prefer a thumbnail supplied by the provider; don't fetch arbitrary third-party URLs.
- const thumbnail=https(r.thumbnail,photoLink);
+ const candidateThumb=https(r.thumbnail,photoLink);
+ const thumbnail=candidateThumb&&(new URL(candidateThumb).hostname!=="api.openverse.org"||/^\/v1\/images\/[a-f0-9-]+\/thumb\/?$/i.test(new URL(candidateThumb).pathname))?candidateThumb:"";
  const image=thumbnail||original;
  return {image,original,source,author,license,title:clean(r.title).slice(0,240),context:[r.title,...(Array.isArray(r.tags)?r.tags.map(t=>t?.name||""):[])].join(" ").slice(0,2000),provider:"Openverse"};
 }
@@ -108,8 +110,9 @@ function pump(){
  }
 }
 export function lookupPhoto(p){
- const q=plan(p);if(!q||globalBlocked)return Promise.resolve(null);
+ const q=plan(p);if(!q)return Promise.resolve(null);
  if(cache.has(q.key))return cache.get(q.key);
+ if(globalBlocked)return Promise.resolve(null);
  if(cache.size>=MAX_CACHE)return Promise.resolve(null);
  const result=new Promise(resolve=>{queue.push({q,resolve,token:generation});pump()});
  cache.set(q.key,result);return result;
