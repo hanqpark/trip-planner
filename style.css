@@ -103,3 +103,6 @@ html:has(#planner:not([hidden])){touch-action:pan-x pan-y}
 
 /* v0.8.5: readable status and explicit retry without enlarging photo cards. */
 .photo-retry{border:0;background:transparent;color:var(--accent);font:inherit;text-decoration:underline;padding:2px 3px;min-height:22px;cursor:pointer}
+
+/* v0.8.6: always keep a visible alternate search control. */
+.search-fallback{display:block;margin:8px 0;min-height:40px}#auto-results gmp-place-search{min-width:0;min-height:48px}
