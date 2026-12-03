@@ -95,3 +95,6 @@
  #planner.map-view .map-tools button{width:38px;height:38px;min-height:38px;padding:7px}
  #planner.map-view .map-legend{font-size:10px;padding-top:4px}
 }
+
+.map-shell:has(#map[data-height=small]) .map-tools{flex-direction:row}
+@media(max-width:700px) and (min-height:480px){.map-shell:has(#map[data-height=small]) .map-tools button{width:34px;height:34px;min-height:34px;padding:6px}}
