@@ -12,7 +12,7 @@ async function reserve(sku,legacy=false){
 }
 let markerHandler=null, routeHandler=null, focusedIndex=-1, follow=true, mapScope="", markerByIndex=new Map(), legOverlays=new Map(),activeNameMarker=null;
 export function setRouteHandler(fn){routeHandler=fn}
-function notifyRoutes(){routeHandler?.(currentPoints.map((p,i)=>({uid:p.stopUid,route:i&&currentPoints[i-1].pos&&p.pos?(samePoint({a:currentPoints[i-1],b:p})?{ok:true,mode:p.mode,duration:0,distance:0,groups:[],transfers:null}:routeResult.get(legKey({a:currentPoints[i-1],b:p}))?.summary||null):null})))}
+function notifyRoutes(){routeHandler?.(currentPoints.map((p,i)=>({uid:p.stopUid,route:i&&currentPoints[i-1].pos&&p.pos?(samePoint({a:currentPoints[i-1],b:p})?{ok:true,mode:p.mode,duration:0,distance:0,groups:[],transfers:null}:routeResult.get(legKey({a:currentPoints[i-1],b:p}))?.summary||null):null})),mapScope,currentPoints.map(p=>[p.stopUid,p.id,p.lat,p.lon,p.placeId,p.mode,p.departureAt||""]))}
 export function setFollow(value){follow=!!value}
 export function fitMap(){if(map&&visible()&&window.google?.maps)fitCurrent(window.google.maps)}
 function pinIcon(gm,active,done){return {path:gm.SymbolPath.CIRCLE,scale:active?16:11,fillColor:done?"#87958d":active?"#205b49":"#527e6d",fillOpacity:1,strokeColor:"#fff",strokeWeight:2,labelOrigin:new gm.Point(0,0)}}
