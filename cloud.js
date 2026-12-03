@@ -1,6 +1,6 @@
 import { getFirestore, collection, doc, onSnapshot, runTransaction, serverTimestamp, getDocFromServer } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap, parseDraft, resetScheduleScroll, refreshVisiblePhotos } from "./editor.js?v=0.8.5";
-import { setMapsConfig, clearMapsConfig, setUsageGate } from "./maps.js?v=0.8.5";
+import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap, parseDraft, resetScheduleScroll, refreshVisiblePhotos } from "./editor.js?v=0.8.6";
+import { setMapsConfig, clearMapsConfig, setUsageGate } from "./maps.js?v=0.8.6";
 
 const $=id=>document.getElementById(id);
 const payload=draft=>{const value=JSON.stringify(draft);if(new TextEncoder().encode(value).length>700000)throw Error("여행 데이터가 너무 큽니다. JSON으로 백업하고 분리해 주세요.");return value};
