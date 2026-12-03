@@ -111,7 +111,7 @@ function mountPhoto(box,fallback,url,preview=false,previewStatus=null,credit=nul
 function searchCardPhoto(box,entry,retry=false){
  lookupPhoto(entry.p,{retry}).then(result=>{
   if(!box.isConnected||$("planner").hidden)return;
-  if(result){mountPhoto(box,entry.fallback,result.image,false,null,entry.credit,result,entry);return}
+  if(result){if(retry){failedPhotoUrls.delete(result.image);failedPhotoUrls.delete(result.original)}mountPhoto(box,entry.fallback,result.image,false,null,entry.credit,result,entry);return}
   showPhotoFailure(box,entry,photoStatus(entry.p));
  },()=>showPhotoFailure(box,entry,"사진 검색 실패"));
 }
