@@ -19,7 +19,7 @@ function pinIcon(gm,active,done){return {path:gm.SymbolPath.CIRCLE,scale:active?
 export function focusMap(index,pan=true){
  focusedIndex=index;
  const gm=window.google?.maps;if(!map||!gm||!visible())return;
- for(const [i,m] of markerByIndex){const p=currentPoints[i];m.setIcon(pinIcon(gm,i===index,p.done));m.setLabel({text:String(i+1),color:"#fff",fontSize:i===index?"15px":"11px",fontWeight:"700"});m.setZIndex(i===index?1000:10)}
+ for(const [i,m] of markerByIndex){const p=currentPoints[i];m.setTitle(p.name);m.setIcon(pinIcon(gm,i===index,p.done));m.setLabel({text:String(i+1),color:"#fff",fontSize:i===index?"15px":"11px",fontWeight:"700"});m.setZIndex(i===index?1000:10)}
  const p=currentPoints[index];$("map-focus").textContent=p?(index+1)+" / "+currentPoints.length+" · "+p.name:"";
  if(p?.pos&&pan&&follow){const bounds=map.getBounds();if(!bounds||!bounds.contains(p.pos))map.panTo(p.pos)}
  for(const [i,items] of legOverlays){const active=i===index||index===0&&i===1;for(const item of items){if(item.kind==="line")item.obj.setOptions({strokeOpacity:item.dashed?0:active?.95:.45,zIndex:active?20:2,icons:item.dashed?[{icon:{path:"M 0,-1 0,1",strokeOpacity:active?.95:.45,scale:2,strokeColor:item.color},offset:"0",repeat:"12px"}]:undefined});else item.obj.setVisible(active)}}
@@ -44,7 +44,7 @@ function syncSearch(){ $("place-search").disabled=!canCall()||searchBusy;$("auto
 function legsFor(points){
  return points.slice(1).map((b,i)=>({a:points[i],b,i})).filter(x=>x.a.pos&&x.b.pos);
 }
-function legKey({a,b}){return JSON.stringify([a.pos.lat,a.pos.lng,b.pos.lat,b.pos.lng,b.mode||"walking"])}
+function legKey({a,b}){return JSON.stringify([a.pos.lat,a.pos.lng,b.pos.lat,b.pos.lng,b.mode||"walking",b.mode==="transit"?b.departureAt||"":""])}
 function samePoint({a,b}){return a.pos.lat===b.pos.lat&&a.pos.lng===b.pos.lng}
 function syncRoutes(){
  const b=$("draw-routes"),legs=legsFor(currentPoints).filter(l=>!samePoint(l));
@@ -117,8 +117,8 @@ async function position(p,gm,token){
 }
 export async function drawMap(stops,scope=""){
  if(!visible())return;
- const signature=JSON.stringify([scope,stops.map(s=>[s.id,s.stopUid,s.lat,s.lon,s.placeId,s.mode])]);
- if(rendering?.signature===signature){await rendering.task;if(visible()&&needsFit&&map&&window.google?.maps)fitCurrent(window.google.maps);return}
+ const signature=JSON.stringify([scope,stops.map(s=>[s.id,s.stopUid,s.lat,s.lon,s.placeId,s.mode,s.mode==="transit"?s.departureAt||"":""])]);
+ if(rendering?.signature===signature){await rendering.task;if(lastSignature===signature&&visible())return drawMap(stops,scope);return}
  if(signature===lastSignature&&map){currentPoints=currentPoints.map((p,i)=>({...stops[i],pos:p.pos}));const gm=window.google?.maps;gm?.event?.trigger(map,"resize");if(needsFit&&gm)fitCurrent(gm);focusMap(focusedIndex,false);notifyRoutes();scheduleAuto();return}
  if(!getKey()){status(configStatus);return}
  const token=++epoch;
@@ -248,7 +248,7 @@ export async function showGoogleDetails(pid){
 // Route data lives only in the active map view. Never write it to a draft or browser storage.
 function routeType(step,mode){
  const vehicle=String(step?.transitDetails?.transitLine?.vehicle?.vehicleType||"").toUpperCase();
- if(step?.travelMode==="TRANSIT"||step?.transitDetails){
+ if(step?.travelMode==="TRANSIT"||step?.transitDetails||!step&&mode==="transit"){
   if(vehicle.includes("BUS"))return ["버스","#397ca2","bus"];
   if(vehicle==="SUBWAY"||vehicle==="METRO_RAIL")return ["지하철","#cf9239","subway"];
   if(/RAIL|TRAIN|TRAM|MONORAIL/.test(vehicle))return ["철도","#6d9746","rail"];
@@ -270,7 +270,7 @@ function summarizeRoute(route,mode){
  let transfers=rides.length?rides.length-1:0;
  // Merge consecutive walking instructions into a single readable segment.
  const groups=[];for(const s of segments){const prev=groups.at(-1);if(s.kind==="walk"&&prev?.kind==="walk"){prev.duration=prev.duration===null||s.duration===null?null:prev.duration+s.duration;prev.distance=prev.distance===null||s.distance===null?null:prev.distance+s.distance}else groups.push({...s,path:undefined})}
- const fare=route.travelAdvisory?.localizedTransitFare?.text||route.travelAdvisory?.localizedTransitFare||"";
+ const fare=route.localizedValues?.transitFare||"";
  return {ok:true,mode,duration:finite(route.durationMillis),distance:finite(route.distanceMeters),segments,groups,transfers:mode==="transit"&&rides.length?transfers:null,path:pathArray(route.path),fare:typeof fare==="string"?fare:"",warnings:(route.warnings||[]).map(String),attributions:rides.flatMap(s=>s.agency),computedAt:Date.now()};
 }
 function lineOverlay(gm,path,color,dashed,index){
@@ -282,7 +282,7 @@ function labelOverlay(gm,pos,text,color,index,small=false){
  const obj=new gm.Marker({map,position:pos,clickable:false,visible:false,zIndex:200,icon:{path:gm.SymbolPath.CIRCLE,scale:small?4:0,fillColor:"#fff",fillOpacity:1,strokeColor:color,strokeWeight:2,labelOrigin:new gm.Point(0,small?-12:-8)},label:{text,color:"#163d39",fontSize:"11px",fontWeight:"600",className:"route-map-label"}});
  routeLines.push(obj);const list=legOverlays.get(index)||[];list.push({kind:"label",obj});legOverlays.set(index,list)
 }
-function minutes(ms){return ms===null?"시간 미제공":Math.max(1,Math.round(ms/60000))+"분"}
+function minutes(ms){return !Number.isFinite(ms)?"시간 미제공":ms===0?"0분":Math.max(1,Math.round(ms/60000))+"분"}
 function renderRouteOverlays(gm){
  for(const o of routeLines)o.setMap(null);routeLines=[];legOverlays.clear();
  for(const leg of legsFor(currentPoints)){
@@ -294,7 +294,7 @@ function renderRouteOverlays(gm){
    lineOverlay(gm,seg.path,seg.color,seg.kind==="walk",i);
    if(seg.from)labelOverlay(gm,seg.path[0],seg.from,seg.color,i,true);
    if(seg.to)labelOverlay(gm,seg.path.at(-1),seg.to,seg.color,i,true);
-   if(seg.kind!=="walk")labelOverlay(gm,seg.path[Math.floor(seg.path.length/2)],(seg.line||seg.type)+" "+minutes(seg.duration),seg.color,i)
+   if(seg.kind!=="walk")labelOverlay(gm,seg.path[Math.floor(seg.path.length/2)],seg.type+(seg.line?" "+seg.line:"")+" "+minutes(seg.duration),seg.color,i)
   }}else if(r.path){lineOverlay(gm,r.path,routeType(null,r.mode)[1],r.mode==="walking",i)}
   else{lineOverlay(gm,[leg.a.pos,leg.b.pos],"#a4aca6",true,i)}
   const path=r.path||r.segments.find(s=>s.path)?.path;
@@ -308,7 +308,7 @@ export async function drawRoutes(manual=true){
  const token=epoch,legs=legsFor(currentPoints).filter(l=>!samePoint(l));
  const pending=new Map();
  for(const leg of legs){const key=legKey(leg);if(!routeResult.has(key)||(manual&&routeResult.get(key)?.ok!==true))pending.set(key,leg)}
- if(manual&&!pending.size&&legs.length){if(!confirm("현재 일정의 실제 경로를 다시 조회할까요?"))return;for(const leg of legs)pending.set(legKey(leg),leg)}
+ if(manual&&!pending.size&&legs.length){for(const leg of legs)pending.set(legKey(leg),leg)}
  if(!pending.size){syncRoutes();return}
  if(pending.size>20){status("경로 계산은 한 번에 최대 20개 고유 구간입니다. 일정을 나누세요.");return}
  if(manual&&!confirm(pending.size+"개 구간의 실제 경로를 조회할까요?"))return;
@@ -318,14 +318,17 @@ export async function drawRoutes(manual=true){
   for(const [key,leg] of pending){
    if(token!==epoch||!canCall()||!visible())return;
    try{
-    await reserve("routes",true);if(token!==epoch||!canCall()||!visible())return;
     const mode=leg.b.mode||"walking";
     const fields=["path","durationMillis","distanceMeters","legs","warnings"];
-    if(mode==="transit")fields.push("travelAdvisory");
-    const {routes}=await Route.computeRoutes({origin:leg.a.pos,destination:leg.b.pos,travelMode:({walking:"WALKING",transit:"TRANSIT",driving:"DRIVING"})[mode]||"WALKING",fields});
+    if(mode==="transit")fields.push("localizedValues");
+    const request={origin:leg.a.pos,destination:leg.b.pos,travelMode:({walking:"WALKING",transit:"TRANSIT",driving:"DRIVING"})[mode]||"WALKING",fields};
+    if(mode==="driving")request.routingPreference="TRAFFIC_UNAWARE";
+    if(mode==="transit"&&leg.b.departureAt){const t=Date.parse(leg.b.departureAt),now=Date.now();if(!Number.isFinite(t)||t<now-7*86400000||t>now+100*86400000)throw Error("출발 시각은 조회일 기준 과거 7일~미래 100일 이내만 지원합니다.");request.departureTime=new Date(t)}
+    await reserve("routes",true);if(token!==epoch||!canCall()||!visible())return;
+    const {routes}=await Route.computeRoutes(request);
     if(token!==epoch||!canCall())return;
     if(!routes?.length)throw Error("경로 없음");
-    routeResult.set(key,{ok:true,summary:summarizeRoute(routes[0],mode)});
+    routeResult.set(key,{ok:true,summary:{...summarizeRoute(routes[0],mode),departureAt:request.departureTime?.toISOString()||""}});
    }catch(e){
     if(token!==epoch||!canCall())return;
     routeResult.set(key,{ok:false,summary:{ok:false,mode:leg.b.mode,error:e?.message||"경로 조회 실패"}});
@@ -335,7 +338,7 @@ export async function drawRoutes(manual=true){
  }catch(e){if(token===epoch)status("경로 요청 실패: "+(e.message||"Routes API 설정을 확인하세요."))}
  finally{
   routeBusy=false;
-  if(token===epoch){const unique=new Set(legs.map(legKey)),success=[...unique].filter(k=>routeResult.get(k)?.ok===true).length;status("실제 경로 "+success+"/"+unique.size+"구간 · 실패/미조회는 점선 · 대중교통은 조회 시각 기준");notifyRoutes()}
+  if(token===epoch){const unique=new Set(legs.map(legKey)),success=[...unique].filter(k=>routeResult.get(k)?.ok===true).length;status("실제 경로 "+success+"/"+unique.size+"구간 · 실패/미조회는 점선 · 대중교통은 조회/설정 시각 기준");notifyRoutes()}
   syncRoutes();if(token!==epoch)scheduleAuto()
  }
 }
