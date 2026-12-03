@@ -3,6 +3,13 @@
 const $=id=>document.getElementById(id);
 let loader=null, loadedKey="", browserKey="", configStatus="지도 설정 확인 중…", authFailed=false;
 let map=null, markers=[], lines=[], routeLines=[], epoch=0, currentPoints=[], lastSignature="", info=null;
+let usageGate=null, usageMode="pending", autoEpoch=0, autoBusy=false, autoQuery="";
+export function setUsageGate(fn,mode="ready"){usageGate=fn;usageMode=mode;syncSearch()}
+async function reserve(sku,legacy=false){
+ if(usageMode==="legacy"&&legacy)return;
+ if(usageMode!=="ready"||!usageGate)throw Error("API 사용량 설정을 먼저 연결하세요. 더보기 → API 사용량");
+ await usageGate(sku);
+}
 let markerHandler=null;
 export function setMarkerHandler(fn){markerHandler=fn}
 let activeSearch=0, searchBusy=false, displayedQuery="";
@@ -18,7 +25,7 @@ function fitCurrent(gm){
 }
 const visible=()=>!$("planner").hidden&&!$("trip-editor").hidden&&!$("map-pane").hidden;
 const canCall=()=>!!browserKey&&!authFailed&&!$("planner").hidden;
-function syncSearch(){ $("place-search").disabled=!canCall()||searchBusy }
+function syncSearch(){ $("place-search").disabled=!canCall()||searchBusy;$("auto-search").disabled=!canCall()||autoBusy||usageMode!=="ready" }
 function legsFor(points){
  return points.slice(1).map((b,i)=>({a:points[i],b,i})).filter(x=>x.a.pos&&x.b.pos);
 }
@@ -69,6 +76,7 @@ function clearOverlays(){
  markers=[];lines=[];routeLines=[];info?.close();
 }
 export function clearMap(){
+ resetAutoSearch();
  epoch++;activeSearch++;displayedQuery="";currentPoints=[];lastSignature="";rendering=null;routeResult.clear();wantedLocations.clear();needsFit=false;
  clearOverlays();if(map){map.setCenter({lat:20,lng:0});map.setZoom(2)}
  $("place-results").replaceChildren();syncSearch();syncRoutes();status("여행을 선택하세요.")
@@ -85,6 +93,7 @@ async function position(p,gm,token){
   const {Place}=await gm.importLibrary("places");
   if(!canCall()||!wantedLocations.has(key)||locationPending.get(key)!==task)return null;
   const place=new Place({id:p.placeId});
+  await reserve("essentials",true);if(!canCall()||!wantedLocations.has(key))return null;
   await place.fetchFields({fields:["location"]});
   return place.location?place.location.toJSON():null;
  })();
@@ -107,7 +116,7 @@ export async function drawMap(stops){
   try{
    const gm=await load();await gm.importLibrary("maps");
    if(token!==epoch||!canCall()||!visible())return;
-   if(!map){map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false});info=new gm.InfoWindow()}
+   if(!map){await reserve("maps",true);if(token!==epoch||!canCall()||!visible())return;map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false});info=new gm.InfoWindow()}
    const coords=await Promise.all(stops.map(async p=>{
     if(valid(p))return {lat:p.lat,lng:p.lon};
     if(displayed.has(locationKey(p)))return displayed.get(locationKey(p));
@@ -163,7 +172,7 @@ export async function findPlaces(query, onChoose){
     if(checking||checked||token!==activeSearch||!canCall())return;
     checking=true;inspect.disabled=true;address.textContent="주소 확인 중…";
     try{
-     const place=new Place({id:pid});await place.fetchFields({fields:["formattedAddress"]});
+     const place=new Place({id:pid});await reserve("essentials",true);if(token!==activeSearch||!canCall())return;await place.fetchFields({fields:["formattedAddress"]});
      if(token!==activeSearch||!canCall())return;
      checked=true;address.textContent=place.formattedAddress||"주소 정보 없음 · Google Maps에서 확인하세요.";
      inspect.textContent="주소 확인 완료";choose.disabled=false;
@@ -179,7 +188,47 @@ export async function findPlaces(query, onChoose){
  }catch(e){if(token===activeSearch){displayedQuery="";results.textContent="검색 실패: "+(e.message||"API 설정을 확인하세요.")}}
  finally{searchBusy=false;syncSearch()}
 }
+export function resetAutoSearch(){autoEpoch++;autoQuery="";detailId="";$("auto-results").replaceChildren();$("google-detail").replaceChildren();$("google-names").replaceChildren();syncSearch()}
 export function resetSearch(){activeSearch++;displayedQuery="";$("place-results").replaceChildren();syncSearch()}
+// Essentials UI Kit only. Google content is displayed by official widgets, never extracted or persisted.
+function sheetActive(token){return token===autoEpoch&&canCall()&&$("place-form-panel").open&&!$("trip-editor").hidden}
+function widgetError(node,container,token){node.addEventListener("gmp-error",()=>{if(sheetActive(token)&&container.contains(node)){autoQuery="";container.replaceChildren();container.textContent="Google 장소 조회 실패 · UI Kit API 활성화 및 키 제한을 확인하세요."}})}
+export async function searchUIKit(query,onChoose){
+ const q=query.trim();if(!q||autoBusy||!canCall()||usageMode!=="ready"||autoQuery===q)return;
+ resetAutoSearch();const token=autoEpoch,results=$("auto-results");autoBusy=true;syncSearch();results.textContent="Google 장소 검색 중…";
+ try{
+  const gm=await load();await gm.importLibrary("places");if(!sheetActive(token))return;
+  await reserve("uiKit");if(!sheetActive(token))return;
+  const list=document.createElement("gmp-place-search");list.setAttribute("selectable","");
+  const request=document.createElement("gmp-place-text-search-request");request.setAttribute("max-result-count","5");
+  list.append(document.createElement("gmp-place-all-content"),request);
+  list.addEventListener("gmp-select",event=>{const pid=event.place?.id;if(!pid||!sheetActive(token)||!results.contains(list))return;onChoose(pid,q);results.replaceChildren();results.textContent="장소 연결 완료 · 아래 등록 또는 수정 적용을 누르세요.";void showGoogleDetails(pid)});
+  list.addEventListener("gmp-load",()=>{if(sheetActive(token)&&results.contains(list)&&list.places?.length===0){autoQuery="";results.replaceChildren();results.textContent="검색 결과 없음 · 지역명을 함께 입력하세요."}});
+  widgetError(list,results,token);autoQuery=q;results.replaceChildren(list);request.textQuery=q;
+ }catch(e){if(sheetActive(token)){autoQuery="";results.textContent=e.message||"검색 실패"}}
+ finally{autoBusy=false;syncSearch()}
+}
+let detailBusy=false,detailId="";
+export async function showGoogleDetails(pid){
+ if(!pid||detailBusy||!canCall()||usageMode!=="ready"||detailId===pid&&$("google-detail").childElementCount)return;
+ const token=autoEpoch,container=$("google-detail"),names=$("google-names");detailBusy=true;detailId=pid;container.textContent="장소 정보 불러오는 중…";names.replaceChildren();
+ try{
+  const gm=await load(),{Place}=await gm.importLibrary("places");if(!sheetActive(token))return;
+  await reserve("uiKit");if(!sheetActive(token))return;
+  const card=document.createElement("gmp-place-details-compact");card.setAttribute("orientation","vertical");
+  const request=document.createElement("gmp-place-details-place-request");card.append(request,document.createElement("gmp-place-all-content"));widgetError(card,container,token);container.replaceChildren(card);request.place=pid;
+  // Both languages are read live, not copied into the editable persisted fields.
+  const values=[];
+  for(const language of ["ko","ja"]){
+   if(!sheetActive(token))return;await reserve("pro");if(!sheetActive(token))return;
+   const p=new Place({id:pid,requestedLanguage:language});await p.fetchFields({fields:["displayName","attributions"]});
+   if(!sheetActive(token))return;values.push({language,name:p.displayName||"정보 없음",attributions:p.attributions||[]});
+  }
+  names.replaceChildren();for(const v of values){const p=document.createElement("p");p.textContent=(v.language==="ko"?"한국어 · ":"日本語 · ")+v.name;names.append(p);for(const a of v.attributions){const t=document.createElement("span");t.textContent=a.provider||"";if(a.providerURI){const l=document.createElement("a");l.textContent=t.textContent;l.href=a.providerURI;l.target="_blank";l.rel="noopener noreferrer";names.append(l)}else names.append(t)}}
+  const attribution=document.createElement("small");attribution.textContent="Google Maps";names.append(attribution);
+ }catch(e){if(sheetActive(token)){names.textContent=e.message||"상세 조회 실패";if(!container.childElementCount)container.textContent="상세 조회 실패"}}
+ finally{detailBusy=false}
+}
 export async function drawRoutes(){
  if(!canCall()||!visible()||!map||routeBusy||rendering)return;
  const token=epoch,legs=legsFor(currentPoints).filter(l=>!samePoint(l));
@@ -198,6 +247,7 @@ export async function drawRoutes(){
    const previous=routeResult.get(key);
    if(previous){for(const p of previous.polys)p.setMap(null);routeLines=routeLines.filter(p=>!previous.polys.includes(p));routeResult.delete(key)}
    try{
+    await reserve("routes",true);if(token!==epoch||!canCall()||!visible())return;
     const {routes}=await Route.computeRoutes({origin:leg.a.pos,destination:leg.b.pos,travelMode:({walking:"WALKING",transit:"TRANSIT",driving:"DRIVING"})[leg.b.mode]||"WALKING",fields:["path"]});
     if(token!==epoch||!canCall())return;
     if(!routes?.length)throw Error("경로 없음");
