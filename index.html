@@ -8,11 +8,25 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="./style.css">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script type="module" src="./app.js"></script>
+<script type="module" src="./auth.js"></script>
 </head>
 <body>
-<header><div class="wrap"><small>TRIP PLANNER / V0.1</small><h1>우리의 여행</h1><p>장소를 모으고, 하루의 동선을 계획하세요.</p></div></header>
+<header><div class="wrap"><small>TRIP PLANNER / V0.2</small><h1>우리의 여행</h1><p>장소를 모으고, 하루의 동선을 계획하세요.</p></div></header>
 <main class="wrap">
+<section class="panel" id="auth-panel" style="max-width:480px;margin:24px auto">
+<h2>우리 둘만의 여행</h2>
+<p class="muted">Google 계정으로 로그인하고 접근 권한 등록을 완료하세요.</p>
+<button class="primary" id="google-login" type="button" disabled>Google 계정으로 로그인</button>
+<div id="account-info" hidden>
+<p id="account-email"></p>
+<label>Firebase 사용자 UID <code id="account-uid" style="overflow-wrap:anywhere;user-select:all"></code></label>
+<div class="actions" style="margin-top:12px"><button id="copy-uid" type="button">UID 복사</button><button id="logout" type="button">로그아웃</button></div>
+</div>
+<p id="auth-status" role="status" aria-live="polite">인증 서비스 연결 중…</p>
+<p class="muted">초기 접근 권한 설정 단계입니다. 기존 기기 내 여행 데이터는 삭제되지 않았으며, 공유 데이터 저장은 아직 활성화되지 않았습니다.</p>
+<noscript>로그인하려면 JavaScript가 필요합니다.</noscript>
+</section>
+<div id="planner" hidden inert>
 <section class="toolbar panel">
 <label>여행 이름 <input id="trip" placeholder="새 여행" maxlength="100"></label>
 <div class="actions"><button id="export">백업 내보내기</button><button id="import">백업 불러오기</button><input type="file" id="file" accept=".json,application/json" hidden></div>
@@ -35,5 +49,5 @@
 </form>
 <p class="muted">지도 좌표는 등록 후 지도 표시를 위해 사용합니다. 검색어만 입력해도 Google Maps에서 찾을 수 있습니다.</p>
 <div id="places"></div></section>
-</main><footer class="wrap">로컬 저장 모드 · Firebase 연동 예정</footer>
+</div></main><footer class="wrap">Firebase Authentication · 접근 권한 설정 단계</footer>
 </body></html>
