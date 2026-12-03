@@ -17,7 +17,7 @@ export function setMapsConfig(key, message=""){
  $("place-search").disabled=!browserKey;
  $("draw-routes").disabled=true;
  if(!browserKey)clearMap();
- status(configStatus);
+ status(configStatus);$("map-config-status").textContent=configStatus;
 }
 export function clearMapsConfig(){setMapsConfig(null,"지도 설정 확인 중…")}
 function load(){
@@ -31,7 +31,7 @@ function load(){
   const cb="tripPlannerMapsReady";
   const timer=setTimeout(()=>{delete window[cb];reject(Error("지도 로딩 시간 초과"));},20000);
   window[cb]=()=>{clearTimeout(timer);delete window[cb];resolve(window.google.maps)};
-  window.gm_authFailure=()=>{authFailed=true;clearTimeout(timer);status("Google Maps 인증 실패 · API 제한, 결제 계정 및 키를 확인하세요.");reject(Error("지도 인증 실패"))};
+  window.gm_authFailure=()=>{authFailed=true;clearTimeout(timer);const msg="Google Maps 인증 실패 · API 제한, 결제 계정 및 키를 확인하세요.";status(msg);$("map-config-status").textContent=msg;reject(Error("지도 인증 실패"))};
   script.onerror=()=>{clearTimeout(timer);delete window[cb];reject(Error("지도 스크립트 로딩 실패"))};
   script.async=true;script.src="https://maps.googleapis.com/maps/api/js?"+new URLSearchParams({key,v:"weekly",loading:"async",callback:cb,language:"ko"});
   document.head.append(script);
@@ -54,9 +54,9 @@ async function position(p,gm){
  return valid(p)?{lat:p.lat,lng:p.lon}:null;
 }
 export async function drawMap(stops){
- if($("planner").hidden||$("trip-editor").hidden)return;
+ if($("planner").hidden||$("trip-editor").hidden||$("map-pane").hidden)return;
  const signature=JSON.stringify(stops.map(s=>[s.name,s.lat,s.lon,s.placeId,s.mode]));
- if(signature===lastSignature&&map)return;
+ if(signature===lastSignature&&map){window.google?.maps?.event?.trigger(map,"resize");return}
  lastSignature=signature;
  const token=++epoch;clearOverlays();currentPoints=[];$("draw-routes").disabled=true;
  if(!getKey()){lastSignature="";status(configStatus);return}
@@ -64,9 +64,11 @@ export async function drawMap(stops){
  try{
   const gm=await load();await gm.importLibrary("maps");
   if(token!==epoch||!getKey()||authFailed)return;
+  if($("map-pane").hidden){lastSignature="";return}
   if(!map){map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false});info=new gm.InfoWindow()}
   const coords=await Promise.all(stops.map(async p=>{try{return await position(p,gm)}catch{return valid(p)?{lat:p.lat,lng:p.lon}:null}}));
   if(token!==epoch||!getKey()||authFailed)return;
+  if($("map-pane").hidden){lastSignature="";return}
   const bounds=new gm.LatLngBounds();let count=0;
   currentPoints=stops.map((s,i)=>({...s,pos:coords[i]}));
   coords.forEach((pos,i)=>{
