@@ -15,6 +15,8 @@ export function setRouteHandler(fn){routeHandler=fn}
 function notifyRoutes(){routeHandler?.(currentPoints.map((p,i)=>({uid:p.stopUid,route:i&&currentPoints[i-1].pos&&p.pos?(samePoint({a:currentPoints[i-1],b:p})?{ok:true,mode:p.mode,duration:0,distance:0,groups:[],transfers:null}:routeResult.get(legKey({a:currentPoints[i-1],b:p}))?.summary||null):null})),mapScope,currentPoints.map(p=>[p.stopUid,p.id,p.lat,p.lon,p.placeId,p.mode,p.departureAt||""]))}
 export function setFollow(value){follow=!!value}
 export function fitMap(){if(map&&visible()&&window.google?.maps)fitCurrent(window.google.maps)}
+// Layout-only resize: no drawMap, no place lookups, no route scheduler.
+export function resizeMap(){const gm=window.google?.maps;if(!map||!gm||!visible())return;gm.event?.trigger(map,"resize")}
 function pinIcon(gm,active,done){return {path:gm.SymbolPath.CIRCLE,scale:active?16:11,fillColor:done?"#87958d":active?"#205b49":"#527e6d",fillOpacity:1,strokeColor:"#fff",strokeWeight:2,labelOrigin:new gm.Point(0,0)}}
 export function focusMap(index,pan=true){
  focusedIndex=index;
@@ -23,7 +25,7 @@ export function focusMap(index,pan=true){
  const p=currentPoints[index];$("map-focus").textContent=p?(index+1)+" / "+currentPoints.length+" · "+p.name:"";
  if(p?.pos){if(!activeNameMarker)activeNameMarker=new gm.Marker({map,clickable:false,zIndex:1100,icon:{path:gm.SymbolPath.CIRCLE,scale:0,strokeOpacity:0,labelOrigin:new gm.Point(0,25)}});activeNameMarker.setPosition(p.pos);activeNameMarker.setLabel({text:String(p.name).slice(0,45),color:"#163d39",fontSize:"12px",fontWeight:"700",className:"route-map-label"});activeNameMarker.setVisible(true)}else activeNameMarker?.setVisible(false);
  if(p?.pos&&pan&&follow){const bounds=map.getBounds();if(!bounds||!bounds.contains(p.pos))map.panTo(p.pos)}
- for(const [i,items] of legOverlays){const active=i===index||index===0&&i===1;for(const item of items){if(item.kind==="line")item.obj.setOptions({strokeOpacity:item.dashed?0:active?.95:.45,zIndex:active?20:2,icons:item.dashed?[{icon:{path:"M 0,-1 0,1",strokeOpacity:active?.95:.45,scale:2,strokeColor:item.color},offset:"0",repeat:"12px"}]:undefined});else item.obj.setVisible(active)}}
+ for(const [i,items] of legOverlays){const active=i===index||index===0&&i===1;for(const item of items){if(item.kind==="line"){const style=routeLineStyle(item.color,item.pattern,active);item.obj.setOptions(style.main);item.casing.setOptions(style.casing);item.edge.setOptions(style.edge)}else item.obj.setVisible(active||item.always)}}
 }
 function scheduleAuto(){if(usageMode==="ready"&&visible()&&!routeBusy&&!rendering)void drawRoutes(false)}
 
@@ -250,13 +252,13 @@ export async function showGoogleDetails(pid){
 function routeType(step,mode){
  const vehicle=String(step?.transitDetails?.transitLine?.vehicle?.vehicleType||"").toUpperCase();
  if(step?.travelMode==="TRANSIT"||step?.transitDetails||!step&&mode==="transit"){
-  if(vehicle.includes("BUS"))return ["버스","#397ca2","bus"];
-  if(vehicle==="SUBWAY"||vehicle==="METRO_RAIL")return ["지하철","#cf9239","subway"];
-  if(/RAIL|TRAIN|TRAM|MONORAIL/.test(vehicle))return ["철도","#6d9746","rail"];
-  return ["대중교통","#748e74","transit"];
+  if(vehicle.includes("BUS"))return ["버스","#2469b0","bus"];
+  if(vehicle==="SUBWAY"||vehicle==="METRO_RAIL")return ["지하철","#b36a13","subway"];
+  if(/RAIL|TRAIN|TRAM|MONORAIL/.test(vehicle))return ["철도","#487b32","rail"];
+  return ["대중교통","#31637c","transit"];
  }
- if(step?.travelMode==="WALKING"||mode==="walking")return ["도보","#64748b","walk"];
- return ["차량","#526b79","car"];
+ if(step?.travelMode==="WALKING"||mode==="walking")return ["도보","#176b56","walk"];
+ return ["차량","#5255a5","car"];
 }
 function finite(n){return Number.isFinite(n)&&n>=0?n:null}
 function pathArray(path){if(!Array.isArray(path)||path.length<2)return null;const points=path.map(p=>({lat:typeof p.lat==="function"?p.lat():p.lat,lng:typeof p.lng==="function"?p.lng():p.lng}));return points.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lng))?points:null}
@@ -274,14 +276,30 @@ function summarizeRoute(route,mode){
  const fare=route.localizedValues?.transitFare||"";
  return {ok:true,mode,duration:finite(route.durationMillis),distance:finite(route.distanceMeters),segments,groups,transfers:mode==="transit"&&rides.length?transfers:null,path:pathArray(route.path),fare:typeof fare==="string"?fare:"",warnings:(route.warnings||[]).map(String),attributions:rides.flatMap(s=>s.agency),computedAt:Date.now()};
 }
-function lineOverlay(gm,path,color,dashed,index){
- const obj=new gm.Polyline({map,path,strokeColor:color,strokeOpacity:dashed?0:.65,strokeWeight:dashed?3:5,icons:dashed?[{icon:{path:"M 0,-1 0,1",strokeOpacity:.65,scale:2,strokeColor:color},offset:"0",repeat:"12px"}]:undefined});
- routeLines.push(obj);const list=legOverlays.get(index)||[];list.push({kind:"line",obj,color,dashed});legOverlays.set(index,list)
+// Draw a high-contrast casing and edge under every route. Preserve official transit colors,
+// including light colors, by separating them from the base map with a dark edge and white halo.
+function routeLineStyle(color,pattern,active){
+ const z=active?30:4,weight=active?6:5,opacity=active?1:.94;
+ const dashed=pattern!=="solid",unknown=pattern==="unknown";
+ const symbol=unknown?"M 0,-.45 0,.45":"M 0,-2 0,2";
+ const repeat=unknown?"12px":"19px";
+ const icon=(c,w)=>[{icon:{path:symbol,strokeColor:c,strokeOpacity:1,strokeWeight:w,scale:2},offset:"0",repeat}];
+ return {
+  casing:{strokeColor:"#ffffff",strokeOpacity:dashed?0:1,strokeWeight:weight+5,zIndex:z,icons:dashed?icon("#ffffff",weight+5):[]},
+  edge:{strokeColor:"#29433c",strokeOpacity:dashed?0:.9,strokeWeight:weight+2,zIndex:z+1,icons:dashed?icon("#29433c",weight+2):[]},
+  main:{strokeColor:color,strokeOpacity:dashed?0:opacity,strokeWeight:weight,zIndex:z+2,icons:dashed?icon(color,weight):[]}
+ };
 }
-function labelOverlay(gm,pos,text,color,index,small=false){
+function lineOverlay(gm,path,color,pattern,index){
+ const style=routeLineStyle(color,pattern,false);
+ const make=opts=>new gm.Polyline({map,path,clickable:false,...opts});
+ const casing=make(style.casing),edge=make(style.edge),obj=make(style.main);
+ routeLines.push(casing,edge,obj);const list=legOverlays.get(index)||[];list.push({kind:"line",obj,casing,edge,color,pattern});legOverlays.set(index,list)
+}
+function labelOverlay(gm,pos,text,color,index,small=false,always=false){
  if(!pos||!text)return;
- const obj=new gm.Marker({map,position:pos,clickable:false,visible:false,zIndex:200,icon:{path:gm.SymbolPath.CIRCLE,scale:small?4:0,fillColor:"#fff",fillOpacity:1,strokeColor:color,strokeWeight:2,labelOrigin:new gm.Point(0,small?-12:-8)},label:{text,color:"#163d39",fontSize:"11px",fontWeight:"600",className:"route-map-label"}});
- routeLines.push(obj);const list=legOverlays.get(index)||[];list.push({kind:"label",obj});legOverlays.set(index,list)
+ const obj=new gm.Marker({map,position:pos,clickable:false,visible:always,zIndex:200,icon:{path:gm.SymbolPath.CIRCLE,scale:small?5:0,fillColor:"#fff",fillOpacity:1,strokeColor:color,strokeWeight:2,labelOrigin:new gm.Point(0,small?-15:-13)},label:{text,color:"#163d39",fontSize:small?"11px":"12px",fontWeight:"700",className:"route-map-label"}});
+ routeLines.push(obj);const list=legOverlays.get(index)||[];list.push({kind:"label",obj,always});legOverlays.set(index,list)
 }
 function minutes(ms){return !Number.isFinite(ms)?"시간 미제공":ms===0?"0분":Math.max(1,Math.round(ms/60000))+"분"}
 function renderRouteOverlays(gm){
@@ -289,17 +307,24 @@ function renderRouteOverlays(gm){
  for(const leg of legsFor(currentPoints)){
   const i=leg.i+1;if(samePoint(leg))continue;
   const r=routeResult.get(legKey(leg))?.summary;
-  if(!r?.ok){lineOverlay(gm,[leg.a.pos,leg.b.pos],"#a4aca6",true,i);continue}
+  const midpoint=path=>path[Math.floor(path.length/2)];
+  const unknown=()=>{const path=[leg.a.pos,leg.b.pos];lineOverlay(gm,path,"#737c82","unknown",i);labelOverlay(gm,{lat:(leg.a.pos.lat+leg.b.pos.lat)/2,lng:(leg.a.pos.lng+leg.b.pos.lng)/2},r?"경로 실패":"미조회","#737c82",i,false,true)};
+  if(!r?.ok){unknown();continue}
   const hasSteps=r.segments.length&&r.segments.every(s=>s.path);
-  if(hasSteps){for(const seg of r.segments){
-   lineOverlay(gm,seg.path,seg.color,seg.kind==="walk",i);
-   if(seg.from)labelOverlay(gm,seg.path[0],seg.from,seg.color,i,true);
-   if(seg.to)labelOverlay(gm,seg.path.at(-1),seg.to,seg.color,i,true);
-   if(seg.kind!=="walk")labelOverlay(gm,seg.path[Math.floor(seg.path.length/2)],seg.type+(seg.line?" "+seg.line:"")+" "+minutes(seg.duration),seg.color,i)
-  }}else if(r.path){lineOverlay(gm,r.path,routeType(null,r.mode)[1],r.mode==="walking",i)}
-  else{lineOverlay(gm,[leg.a.pos,leg.b.pos],"#a4aca6",true,i)}
+  if(hasSteps){
+   // Combine consecutive walking steps for one readable duration label, not one per turn.
+   const grouped=[];
+   for(const seg of r.segments){const prev=grouped.at(-1);if(seg.kind==="walk"&&prev?.kind==="walk"){prev.path=prev.path.concat(seg.path);prev.duration=prev.duration===null||seg.duration===null?null:prev.duration+seg.duration}else grouped.push({...seg,path:[...seg.path]})}
+   for(const seg of grouped){
+    lineOverlay(gm,seg.path,seg.color,seg.kind==="walk"?"walk":"solid",i);
+    if(seg.from)labelOverlay(gm,seg.path[0],seg.from,seg.color,i,true);
+    if(seg.to)labelOverlay(gm,seg.path.at(-1),seg.to,seg.color,i,true);
+    if(grouped.length>1)labelOverlay(gm,midpoint(seg.path),seg.type+(seg.line?" "+seg.line:"")+" "+minutes(seg.duration),seg.color,i)
+   }
+  }else if(r.path){lineOverlay(gm,r.path,routeType(null,r.mode)[1],r.mode==="walking"?"walk":"solid",i)}
+  else{unknown();continue}
   const path=r.path||r.segments.find(s=>s.path)?.path;
-  if(path)labelOverlay(gm,path[Math.floor(path.length/2)],(r.mode==="transit"?"대중교통":r.mode==="walking"?"도보":"차량")+" "+minutes(r.duration),"#266b58",i);
+  if(path)labelOverlay(gm,midpoint(path),(r.mode==="transit"?"대중교통":r.mode==="walking"?"도보":"차량")+" "+minutes(r.duration),"#266b58",i,false,true);
  }
  focusMap(focusedIndex,false)
 }
@@ -339,7 +364,7 @@ export async function drawRoutes(manual=true){
  }catch(e){if(token===epoch)status("경로 요청 실패: "+(e.message||"Routes API 설정을 확인하세요."))}
  finally{
   routeBusy=false;
-  if(token===epoch){const unique=new Set(legs.map(legKey)),success=[...unique].filter(k=>routeResult.get(k)?.ok===true).length;status("실제 경로 "+success+"/"+unique.size+"구간 · 실패/미조회는 점선 · 대중교통은 조회/설정 시각 기준");notifyRoutes()}
+  if(token===epoch){const unique=new Set(legs.map(legKey)),success=[...unique].filter(k=>routeResult.get(k)?.ok===true).length;status("실제 경로 "+success+"/"+unique.size+"구간 · 회색 짧은 점선은 실패/미조회 · 대중교통은 조회/설정 시각 기준");notifyRoutes()}
   syncRoutes();if(token!==epoch)scheduleAuto()
  }
 }
