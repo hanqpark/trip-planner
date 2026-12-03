@@ -1,10 +1,13 @@
-# Trip Planner (v0.8.5)
+# Trip Planner (v0.8.6)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
 ## Deploy
 Settings → Pages → Deploy from a branch → main → / (root).
 Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
+
+## v0.8.6 place search recovery
+- Primary Places UI Kit search shows progress, errors, and a 12-second widget response deadline. A general search button is visible while the widget loads and after failure. It uses IDs-only Text Search and does not save Google content other than place IDs. If usage metering is unavailable, the main search uses IDs-only search directly; address requests are disabled in that fallback. When metering is ready, the first address lookup is reserved as Essentials; other addresses are explicit. Unverified candidates require confirmation after viewing Google Maps. No new paid SKU or Firestore rule. Live Google API/UI Kit rendering still requires device testing.
 
 ## v0.8.5 public photo recovery
 - A provider-specific throttle or outage no longer disables the other photo sources. Openverse is followed by an exact Wikipedia article's freely licensed representative file for non-business places, then Commons image search with alternate name queries. Commons independently verifies the selected article photo's license and attribution. Older HTTP Creative Commons license links are normalized to HTTPS.
