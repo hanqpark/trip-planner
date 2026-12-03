@@ -10,9 +10,9 @@ async function reserve(sku,legacy=false){
  if(usageMode!=="ready"||!usageGate)throw Error("API 사용량 설정을 먼저 연결하세요. 더보기 → API 사용량");
  await usageGate(sku);
 }
-let markerHandler=null, routeHandler=null, focusedIndex=-1, follow=true, mapScope="", markerByIndex=new Map(), legOverlays=new Map();
+let markerHandler=null, routeHandler=null, focusedIndex=-1, follow=true, mapScope="", markerByIndex=new Map(), legOverlays=new Map(),activeNameMarker=null;
 export function setRouteHandler(fn){routeHandler=fn}
-function notifyRoutes(){routeHandler?.(currentPoints.map((p,i)=>({uid:p.stopUid,route:i&&currentPoints[i-1].pos&&p.pos?routeResult.get(legKey({a:currentPoints[i-1],b:p}))?.summary||null:null})))}
+function notifyRoutes(){routeHandler?.(currentPoints.map((p,i)=>({uid:p.stopUid,route:i&&currentPoints[i-1].pos&&p.pos?(samePoint({a:currentPoints[i-1],b:p})?{ok:true,mode:p.mode,duration:0,distance:0,groups:[],transfers:null}:routeResult.get(legKey({a:currentPoints[i-1],b:p}))?.summary||null):null})))}
 export function setFollow(value){follow=!!value}
 export function fitMap(){if(map&&visible()&&window.google?.maps)fitCurrent(window.google.maps)}
 function pinIcon(gm,active,done){return {path:gm.SymbolPath.CIRCLE,scale:active?16:11,fillColor:done?"#87958d":active?"#205b49":"#527e6d",fillOpacity:1,strokeColor:"#fff",strokeWeight:2,labelOrigin:new gm.Point(0,0)}}
@@ -21,6 +21,7 @@ export function focusMap(index,pan=true){
  const gm=window.google?.maps;if(!map||!gm||!visible())return;
  for(const [i,m] of markerByIndex){const p=currentPoints[i];m.setTitle(p.name);m.setIcon(pinIcon(gm,i===index,p.done));m.setLabel({text:String(i+1),color:"#fff",fontSize:i===index?"15px":"11px",fontWeight:"700"});m.setZIndex(i===index?1000:10)}
  const p=currentPoints[index];$("map-focus").textContent=p?(index+1)+" / "+currentPoints.length+" · "+p.name:"";
+ if(p?.pos){if(!activeNameMarker)activeNameMarker=new gm.Marker({map,clickable:false,zIndex:1100,icon:{path:gm.SymbolPath.CIRCLE,scale:0,strokeOpacity:0,labelOrigin:new gm.Point(0,25)}});activeNameMarker.setPosition(p.pos);activeNameMarker.setLabel({text:String(p.name).slice(0,45),color:"#163d39",fontSize:"12px",fontWeight:"700",className:"route-map-label"});activeNameMarker.setVisible(true)}else activeNameMarker?.setVisible(false);
  if(p?.pos&&pan&&follow){const bounds=map.getBounds();if(!bounds||!bounds.contains(p.pos))map.panTo(p.pos)}
  for(const [i,items] of legOverlays){const active=i===index||index===0&&i===1;for(const item of items){if(item.kind==="line")item.obj.setOptions({strokeOpacity:item.dashed?0:active?.95:.45,zIndex:active?20:2,icons:item.dashed?[{icon:{path:"M 0,-1 0,1",strokeOpacity:active?.95:.45,scale:2,strokeColor:item.color},offset:"0",repeat:"12px"}]:undefined});else item.obj.setVisible(active)}}
 }
@@ -88,7 +89,7 @@ function load(){
 }
 function clearOverlays(){
  for(const obj of [...markers,...lines,...routeLines])obj.setMap(null);
- markers=[];lines=[];routeLines=[];markerByIndex.clear();legOverlays.clear();info?.close();
+ markers=[];lines=[];routeLines=[];markerByIndex.clear();legOverlays.clear();if(activeNameMarker){activeNameMarker.setMap(null);activeNameMarker=null}info?.close();
 }
 export function clearMap(){
  resetAutoSearch();
@@ -258,7 +259,7 @@ function routeType(step,mode){
  return ["차량","#526b79","car"];
 }
 function finite(n){return Number.isFinite(n)&&n>=0?n:null}
-function pathArray(path){return Array.isArray(path)&&path.length>1?path:null}
+function pathArray(path){if(!Array.isArray(path)||path.length<2)return null;const points=path.map(p=>({lat:typeof p.lat==="function"?p.lat():p.lat,lng:typeof p.lng==="function"?p.lng():p.lng}));return points.every(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lng))?points:null}
 function summarizeRoute(route,mode){
  const steps=(route.legs||[]).flatMap(l=>l.steps||[]);
  const segments=steps.map(step=>{
