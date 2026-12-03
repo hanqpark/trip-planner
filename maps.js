@@ -3,6 +3,8 @@
 const $=id=>document.getElementById(id);
 let loader=null, loadedKey="", browserKey="", configStatus="지도 설정 확인 중…", authFailed=false;
 let map=null, markers=[], lines=[], routeLines=[], epoch=0, currentPoints=[], lastSignature="", info=null;
+let markerHandler=null;
+export function setMarkerHandler(fn){markerHandler=fn}
 let activeSearch=0, searchBusy=false, displayedQuery="";
 let rendering=null, routeBusy=false, routeResult=new Map();
 const locationPending=new Map();
@@ -91,7 +93,7 @@ async function position(p,gm,token){
 }
 export async function drawMap(stops){
  if(!visible())return;
- const signature=JSON.stringify(stops.map(s=>[s.name,s.lat,s.lon,s.placeId,s.mode]));
+ const signature=JSON.stringify(stops.map(s=>[s.id,s.stopUid,s.name,s.lat,s.lon,s.placeId,s.mode]));
  if(rendering?.signature===signature){await rendering.task;if(visible()&&needsFit&&map&&window.google?.maps)fitCurrent(window.google.maps);return}
  if(signature===lastSignature&&map){const gm=window.google?.maps;gm?.event?.trigger(map,"resize");if(needsFit&&gm)fitCurrent(gm);return}
  if(!getKey()){status(configStatus);return}
@@ -119,7 +121,7 @@ export async function drawMap(stops){
     if(!pos)return;
     count++;
     const marker=new gm.Marker({map,position:pos,label:String(i+1),title:stops[i].name});
-    marker.addListener("click",()=>{const node=document.createElement("div");node.textContent=stops[i].name;info.setContent(node);info.open({map,anchor:marker})});
+    marker.addListener("click",()=>{if(!visible()||!canCall())return;const p=stops[i];if(markerHandler){markerHandler(p.id,p.stopUid,i);return}const node=document.createElement("div");node.textContent=p.name;info.setContent(node);info.open({map,anchor:marker})});
     markers.push(marker);
     if(i&&coords[i-1])lines.push(new gm.Polyline({map,path:[coords[i-1],pos],strokeColor:"#266b58",strokeOpacity:.65,strokeWeight:3}));
    });
