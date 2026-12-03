@@ -1,10 +1,17 @@
-# Trip Planner (v0.8.2)
+# Trip Planner (v0.8.3)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
 ## Deploy
 Settings → Pages → Deploy from a branch → main → / (root).
 Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
+
+## v0.8.3 map label, gestures and default height
+- The active place name uses a non-interactive DOM OverlayView with a fixed 29 CSS-pixel separation from the pin center. It appears above the numbered marker, flips below when the top edge lacks space, and is clamped horizontally to the visible map. If neither vertical side fits, the label is hidden rather than overlapping the number. It updates on map projection changes and explicit resize, without new API requests.
+- Map gestureHandling is greedy: one-finger drag pans the map, two-finger pinch zooms, and page scrolling starts outside the map. Existing manual-gesture follow suppression remains.
+- Initial map height is the existing large preset; the height button cycles large → small → normal → large.
+- Unqueried or failed route geometry keeps its existing gray dashed fallback and legend, but never shows a map popup. Successful incoming-leg labels and schedule error states remain.
+- No changes to Routes requests, Place requests, Firestore rules, quota settings or saved itinerary schema. The overlay and gesture implementation follows [OverlayView](https://developers.google.com/maps/documentation/javascript/reference/overlay-view) and [gesture handling](https://developers.google.com/maps/documentation/javascript/interaction) documentation. Actual mobile rendering remains to be verified.
 
 ## v0.8.2 native sticky scrolling and focused route
 - Phone layout uses the native document scroller, not a separately scrolling schedule or a collapsed header. App title, trip selector and date row keep their normal height and scroll out naturally. The map panel sticks to the safe-area top while the itinerary scrolls underneath it. The bottom navigation remains fixed. Scroll to the top or tap "맨 위" to restore the header. No resize event or map redraw is needed for scrolling. This supersedes the v0.8/v0.8.1 mobile layout and compact-header behavior below.
