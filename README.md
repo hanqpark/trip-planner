@@ -1,4 +1,4 @@
-# Trip Planner (v0.5)
+# Trip Planner (v0.5.1)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
@@ -20,6 +20,13 @@ Enable Google authentication and authorize hanqpark.github.io in Firebase Consol
 - Explicit Save uses a transaction to compare the revision before updating. Clean drafts receive remote snapshots. Dirty drafts are not overwritten; conflicts require backing up and reloading. Offline saves are not supported.
 - Existing local trips remain on the original device until the user explicitly chooses to import them. JSON backups may contain private data; never commit them.
 - Maps use Google Maps JavaScript API, numbered markers, optional user-supplied coordinates and Google Place IDs. Place Search is explicit; route calculation is explicit and limited to 20 legs per request. Google route geometry and place details are not persisted in Firestore. Transit routes use current departure time.
+
+## Maps request optimization
+- User-provided/imported coordinates take precedence over Place Details requests. Missing coordinates are fetched only when needed by the visible map, with duplicate Place IDs sharing in-flight requests. Reuse locations already displayed during a redraw; no persistent Google location cache.
+- Identical in-flight map draws share work; identical completed itineraries reuse the existing map. A map hidden during a request is fitted when shown again.
+- Place Text Search is single-flight; an identical query with results still displayed is not sent again. Editing/resetting the query enables a new request.
+- Route calculation is opt-in, single-flight, and limited to 20 distinct non-zero-length legs. Repeated legs in the same calculation share a request. Successful displayed legs are not requested again for the unchanged itinerary; retry only failed or unprocessed legs. Changing the itinerary clears the displayed route state.
+- No Google-derived coordinates, search results or route geometry are persisted to Firestore or localStorage. These client optimizations reduce routine API calls, not malicious usage; Google Cloud key restrictions, quotas and billing monitoring remain necessary.
 
 ## Maps setup
 Enable billing, Maps JavaScript API, Places API (New), and Routes API in Google Cloud. Create a separate browser API key restricted to `https://hanqpark.github.io/*` and the required APIs; set API quotas. In Firestore Console, create document `config/maps` with string field `browserApiKey`. Add the rule below to the existing UID allowlist rules (keep the existing function and trip rules):
