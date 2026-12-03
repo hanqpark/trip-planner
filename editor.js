@@ -1,5 +1,5 @@
-import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow, resizeMap, cancelFocusPan } from "./maps.js?v=0.8.5";
-import { lookupPhoto, photoStatus, resetPhotoSession } from "./photos.js?v=0.8.5";
+import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow, resizeMap, cancelFocusPan } from "./maps.js?v=0.8.6";
+import { lookupPhoto, photoStatus, resetPhotoSession } from "./photos.js?v=0.8.6";
 const $=id=>document.getElementById(id);
 const KEY="trip-planner-v1";
 const id=()=>crypto.randomUUID();
