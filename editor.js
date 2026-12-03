@@ -1,4 +1,4 @@
-import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch } from "./maps.js";
+import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow } from "./maps.js?v=0.8";
 const $=id=>document.getElementById(id);
 const KEY="trip-planner-v1";
 const id=()=>crypto.randomUUID();
@@ -14,6 +14,7 @@ function photoURL(value){
  if(["maps.googleapis.com","places.googleapis.com","maps.google.com"].includes(u.hostname.toLowerCase())||/AIza[0-9A-Za-z_-]{35}/.test(raw)||[...u.searchParams.keys()].some(k=>/^(key|api[_-]?key|access[_-]?token)$/i.test(k)))return "";
  return u.href}catch{return ""}
 }
+function departureValue(v){const s=String(v??"").trim();return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(s)&&Number.isFinite(Date.parse(s))?s:""}
 function normalize(raw){
  if(!raw||!Array.isArray(raw.days)||!raw.days.length||!raw.places||typeof raw.places!=="object")throw Error("지원하지 않는 백업 형식");
  const out={version:1,title:str(raw.title||"불러온 여행",100),days:[],places:{}}, keys=new Map();
@@ -25,13 +26,14 @@ function normalize(raw){
   if(!d||!Array.isArray(d.stops))throw Error("잘못된 날짜");
   out.days.push({date:str(d.date,50),title:str(d.title,100),stops:d.stops.map(s=>{
    if(!s||!keys.has(s.pid))throw Error("장소 참조 오류");
-   return {uid:typeof s.uid==="string"&&s.uid.length<100?s.uid:id(),pid:keys.get(s.pid),time:str(s.time,5),mode:Object.hasOwn(modes,s.mode)?s.mode:"walking",done:!!s.done,note:str(s.note)};
+   return {uid:typeof s.uid==="string"&&s.uid.length<100?s.uid:id(),pid:keys.get(s.pid),time:str(s.time,5),mode:Object.hasOwn(modes,s.mode)?s.mode:"walking",done:!!s.done,note:str(s.note),departureAt:departureValue(s.departureAt)};
   })});
  }
  return out;
 }
 // Editor is an in-memory draft. Firestore persistence is managed by cloud.js.
 let state=blank(),active=0,onEdit=()=>{},selectedPlaceId="",editingPlaceId="",editingStop=null,editing=false,categoryFilter="전체";
+let focused=-1,followMap=true,collapseDone=false,routeInfo=new Map(),rowNodes=new Map(),scrollFrame=0,dragIndex=-1,activeScope="",lastRouteSignature="";
 const categories=["호텔/숙소","식당","카페","쇼핑","관광","바/이자카야","교통","기타"];
 function category(p){
  const c=String(p.cat||"").trim().toLowerCase();
@@ -47,10 +49,10 @@ function category(p){
 }
 function closePlaceForm(){
  const panel=$("place-form-panel");if(panel.open)panel.close();
- editingPlaceId="";editingStop=null;selectedPlaceId="";resetAutoSearch();$("show-google-detail").hidden=true;$("place-form").reset();$("manual-coordinates").open=false;$("stop-fields").hidden=true;$("photo-preview").replaceChildren();resetSearch();$("place-submit").textContent="장소 등록";
+ editingPlaceId="";editingStop=null;selectedPlaceId="";resetAutoSearch();$("show-google-detail").hidden=true;$("copy-place-link").hidden=true;$("place-form").reset();$("manual-coordinates").open=false;$("stop-fields").hidden=true;$("photo-preview").replaceChildren();resetSearch();$("place-submit").textContent="장소 등록";
 }
 function resetEditorView(){
- editing=false;categoryFilter="전체";$("place-filter").value="";
+ editing=false;categoryFilter="전체";focused=-1;collapseDone=false;routeInfo.clear();activeScope="";lastRouteSignature="";$("place-filter").value="";
  closePlaceForm();
 }
 export function parseDraft(value){return normalize(value)}
@@ -58,7 +60,7 @@ export function parseDraft(value){return normalize(value)}
 const current=()=>state.days[active];
 function save(){onEdit()}
 export function setEditHandler(fn){onEdit=fn}
-export function loadDraft(value,preserveDay=false){const oldDay=active;state=normalize(value);active=preserveDay?Math.min(oldDay,state.days.length-1):0;if(!preserveDay)resetEditorView();else closePlaceForm();render()}
+export function loadDraft(value,preserveDay=false){const oldDay=active;routeInfo.clear();state=normalize(value);active=preserveDay?Math.min(oldDay,state.days.length-1):0;if(!preserveDay)resetEditorView();else closePlaceForm();render()}
 export function getDraft(){return normalize(state)}
 export function blankTrip(){return blank()}
 export function readLegacy(){const raw=localStorage.getItem(KEY);return raw?normalize(JSON.parse(raw)):null}
@@ -66,9 +68,10 @@ export function clearDraft(){state=blank();active=0;selectedPlaceId="";resetEdit
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn,disabled=false){const b=el("button",text);b.type="button";b.disabled=disabled;b.onclick=fn;return b}
 function link(text,url){const a=el("a",text);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a}
-function search(p){if(p.placeId)return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:p.nameJa||p.name,query_place_id:p.placeId});const q=p.q||p.name;try{const u=new URL(q);if(u.protocol==="https:"&&(u.hostname==="maps.app.goo.gl"||u.hostname==="maps.google.com"||((u.hostname==="www.google.com"||u.hostname==="google.com")&&u.pathname.startsWith("/maps"))))return u.href}catch{}return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:point(p)?p.lat+","+p.lon:q})}
-function query(p){return p.placeId?(p.nameJa||p.name):point(p)?p.lat+","+p.lon:(/^https?:/i.test(p.q)?p.name:p.q||p.name)}
-function directions(ps,mode){const params=new URLSearchParams({api:"1",origin:query(ps[0]),destination:query(ps.at(-1)),travelmode:mode});if(ps[0].placeId)params.set("origin_place_id",ps[0].placeId);if(ps.at(-1).placeId)params.set("destination_place_id",ps.at(-1).placeId);if(ps.length>2){params.set("waypoints",ps.slice(1,-1).map(query).join("|"));if(ps.slice(1,-1).every(p=>p.placeId))params.set("waypoint_place_ids",ps.slice(1,-1).map(p=>p.placeId).join("|"))}return "https://www.google.com/maps/dir/?"+params}
+function search(p){if(p.placeId)return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:p.nameJa||p.name,query_place_id:p.placeId});const q=p.q||p.name;try{const u=new URL(q);if(u.protocol==="https:"&&(u.hostname==="maps.app.goo.gl"||u.hostname==="maps.google.com"||((u.hostname==="www.google.com"||u.hostname==="google.com")&&u.pathname.startsWith("/maps"))))return u.href}catch{}return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:query(p)})}
+function query(p){return p.placeId?(p.nameJa||p.name):point(p)?p.lat+","+p.lon:(p.nameJa?textQuery(p.nameJa,p.region||""):/^https?:/i.test(p.q)?textQuery(p.name,p.region||""):p.q||textQuery(p.name,p.region||""))}
+function directions(p,mode="walking"){const params=new URLSearchParams({api:"1",destination:query(p),travelmode:Object.hasOwn(modes,mode)?mode:"walking"});if(p.placeId)params.set("destination_place_id",p.placeId);return "https://www.google.com/maps/dir/?"+params}
+function navLink(p,mode,label="길찾기"){const a=link(label,directions(p,mode));a.className="nav-link";return a}
 const categorySymbols={"호텔/숙소":"▣","식당":"♨","카페":"☕","쇼핑":"◇","관광":"◎","바/이자카야":"♧","교통":"↔","기타":"•"};
 function photoThumb(p,preview=false,previewStatus=null){
  const box=el("span",undefined,preview?"photo-thumb preview-thumb":"photo-thumb"),fallback=el("span",categorySymbols[category(p)]||"•","photo-fallback");
@@ -78,49 +81,110 @@ function photoThumb(p,preview=false,previewStatus=null){
  img.onload=()=>{img.style.opacity="1";fallback.hidden=true;if(previewStatus)previewStatus.textContent="사진 표시 확인 완료"};img.onerror=()=>{img.remove();fallback.hidden=false;if(previewStatus)previewStatus.textContent="사진을 표시할 수 없습니다. 직접 이미지 링크인지 확인하세요."};
  box.append(img);img.src=url;return box
 }
-function placeButton(p,stop=null){
- const b=el("button",undefined,"place-card-button");b.type="button";b.setAttribute("aria-label",p.name+" 수정");b.setAttribute("aria-haspopup","dialog");
+function placeButton(p){
+ const b=link("",search(p));b.className="place-card-button";b.setAttribute("aria-label",p.name+" Google 지도에서 열기");
  const names=el("span",undefined,"place-names");names.append(el("strong",p.name));if(p.nameJa){const ja=el("span",p.nameJa,"place-ja");ja.lang="ja";names.append(ja)}
- b.append(photoThumb(p),names,el("span","›","place-chevron"));b.onclick=()=>openPlaceForm(p,stop);return b
+ b.append(photoThumb(p),names,el("span","↗","place-chevron"));return b
 }
+function editPlaceButton(p,s){const b=button("편집",()=>openPlaceForm(p,s));b.setAttribute("aria-label",p.name+" 편집");b.className="edit-place";return b}
+function fmtTime(ms){return Number.isFinite(ms)?(ms===0?"0분":Math.max(1,Math.round(ms/60000))+"분"):"시간 미제공"}
+function fmtDistance(n){return Number.isFinite(n)?(n>=1000?(n/1000).toFixed(1)+"km":Math.round(n)+"m"):""}
+function transitGlyph(kind){return {walk:"도보",subway:"지하철",rail:"철도",bus:"버스",car:"차량",transit:"대중교통"}[kind]||"이동"}
+function renderRouteCards(){
+ const stops=current().stops;let total=0,distance=0,known=0,knownDistance=0,expected=Math.max(0,stops.length-1);
+ for(let i=1;i<stops.length;i++){
+  const r=routeInfo.get(stops[i].uid),container=rowNodes.get(i)?.transport;
+  if(r?.ok){if(Number.isFinite(r.duration)){known++;total+=r.duration}if(Number.isFinite(r.distance)){knownDistance++;distance+=r.distance}}
+  if(!container)continue;
+  const wasOpen=container.querySelector("details")?.open||false;container.replaceChildren();
+  if(!r?.ok){container.append(el("span",r?"경로 미확인 · 지도에서 재시도":(modes[stops[i].mode]||"도보")+" · 경로 미조회","muted"));continue}
+  const detail=el("details",undefined,"transport-details");detail.open=wasOpen;
+  const summary=el("summary",undefined,"transport-summary");summary.append(el("strong",(modes[stops[i].mode]||"이동")+" "+fmtTime(r.duration)),el("span",[fmtDistance(r.distance),r.transfers!==null?r.transfers===0?"직통":"환승 "+r.transfers+"회":""].filter(Boolean).join(" · "),"muted"));
+  const chips=el("div",undefined,"transport-chips");
+  for(const g of r.groups||[]){const chip=el("span",(g.line?g.type+" "+g.line:transitGlyph(g.kind))+(Number.isFinite(g.duration)?" "+fmtTime(g.duration):""),"transport-chip");chip.style.borderColor=g.color;chips.append(chip)}
+  if(chips.childNodes.length)summary.append(chips);detail.append(summary);
+  let priorArrival=null,walkingAfter=0,walkingKnown=true;
+  for(const g of r.groups||[]){
+   const ride=["bus","subway","rail","transit"].includes(g.kind);
+   if(ride&&Number.isFinite(priorArrival)&&Number.isFinite(g.departure)&&walkingKnown){const wait=g.departure-priorArrival-walkingAfter;if(wait>60000)detail.append(el("p","환승 대기 추정 "+fmtTime(wait),"muted"))}
+   const row=el("div",undefined,"transport-step");row.style.borderLeftColor=g.color;row.append(el("strong",g.type+(g.line?" · "+g.line:"")+" · "+fmtTime(g.duration)));
+   if(g.from||g.to)row.append(el("span",[g.from,g.to].filter(Boolean).join(" → "),"muted"));if(g.headsign)row.append(el("span",g.headsign+" 방면","muted"));if(Number.isFinite(g.distance))row.append(el("span",fmtDistance(g.distance),"muted"));detail.append(row);
+   if(ride){priorArrival=g.arrival;walkingAfter=0;walkingKnown=true}else if(g.kind==="walk"){if(Number.isFinite(g.duration))walkingAfter+=g.duration;else walkingKnown=false}
+  }
+  if(r.fare)detail.append(el("p","예상 교통비 "+r.fare,"muted"));
+  if(r.warnings?.length)for(const w of r.warnings)detail.append(el("p",w,"muted"));
+  const providers=new Map((r.attributions||[]).filter(a=>a.name).map(a=>[a.name,a.url]));for(const [name,url] of providers){try{const u=new URL(url);if(u.protocol==="https:"){detail.append(link(name,u.href));continue}}catch{}detail.append(el("small",name,"muted"))}
+  detail.append(el("p","Google Maps · "+(r.departureAt?"설정한 출발 시각":"조회 시각")+" 기준 · 실제 이동 전 길찾기 확인","muted"));container.append(detail);
+  summary.addEventListener("click",()=>selectStop(i,false));
+ }
+ $("travel-summary").textContent=known?"이동 "+fmtTime(total)+(knownDistance?" · "+fmtDistance(distance):"")+" ("+known+"/"+expected+"구간 조회"+(knownDistance!==known?" · 거리 일부":"")+")":"";
+}
+function selectStop(index,scroll=false){
+ if(index<0||index>=current().stops.length)return;
+ if(scroll&&!rowNodes.has(index)&&collapseDone){collapseDone=false;render()}
+ focused=index;for(const [i,entry] of rowNodes)entry.row.classList.toggle("focused-stop",i===index);
+ focusMap(index,true);
+ if(scroll){const row=rowNodes.get(index)?.row;if(row){const panel=$("schedule-pane");if(panel.scrollHeight>panel.clientHeight+2){const offset=row.getBoundingClientRect().top-panel.getBoundingClientRect().top+panel.scrollTop;panel.scrollTo({top:offset-8,behavior:"smooth"})}else row.scrollIntoView({block:"nearest",behavior:"smooth"})}}
+}
+function updateScrollFocus(){
+ scrollFrame=0;if($("map-pane").hidden||$("schedule-pane").hidden)return;
+ const panel=$("schedule-pane"),bounds=panel.getBoundingClientRect(),anchor=bounds.top+Math.min(120,bounds.height*.35);
+ let best=-1,score=Infinity;
+ for(const [i,entry] of rowNodes){const r=entry.row.getBoundingClientRect();if(r.bottom<=bounds.top||r.top>=bounds.bottom)continue;const d=anchor>=r.top&&anchor<=r.bottom?0:Math.min(Math.abs(r.top-anchor),Math.abs(r.bottom-anchor));if(d<score){score=d;best=i}}
+ if(best>=0&&best!==focused)selectStop(best)
+}
+function requestScrollFocus(){if(!scrollFrame)scrollFrame=requestAnimationFrame(updateScrollFocus)}
+function routeIdentity(stops){return JSON.stringify([active,current().date,stops.map(s=>{const p=state.places[s.pid];return [s.uid,s.pid,p?.lat,p?.lon,p?.placeId,s.mode,s.departureAt]})])}
 function render(){
+ const panel=$("schedule-pane"),scrollTop=panel.scrollTop;
  $("trip").value=state.title;$("date").value=current().date;$("day-title").value=current().title;
- $("days").replaceChildren(...state.days.map((d,i)=>{const b=button(d.date||"DAY "+(i+1),()=>{active=i;render()});b.className=i===active?"active":"";return b}));
+ $("days").replaceChildren(...state.days.map((d,i)=>{const b=button(d.date||"DAY "+(i+1),()=>{if(active!==i){active=i;focused=-1;routeInfo.clear();panel.scrollTop=0;render()}});b.className=i===active?"active":"";return b}));
  $("delete-day").disabled=state.days.length===1;
- $("schedule-edit").hidden=!editing;$("edit-schedule").textContent=editing?"완료":"편집";$("edit-schedule").setAttribute("aria-pressed",String(editing));
- const stops=current().stops;
- $("day-summary").textContent=(current().title||"DAY "+(active+1))+" · "+stops.length+"곳 · "+stops.filter(s=>s.done).length+"곳 완료";
+ $("schedule-edit").hidden=!editing;$("edit-schedule").textContent=editing?"완료":"일정 관리";$("edit-schedule").setAttribute("aria-pressed",String(editing));
+ $("collapse-completed").textContent=collapseDone?"완료 펼치기":"완료 접기";$("collapse-completed").setAttribute("aria-pressed",String(collapseDone));
+ const stops=current().stops,scope=active+"|"+current().date,signature=routeIdentity(stops);
+ if(activeScope!==scope){focused=-1;routeInfo.clear();activeScope=scope}
+ if(lastRouteSignature!==signature){routeInfo.clear();lastRouteSignature=signature}
+ const nextIndex=stops.findIndex(s=>!s.done),complete=stops.filter(s=>s.done).length;
+ if(focused<0||focused>=stops.length)focused=nextIndex>=0?nextIndex:stops.length?0:-1;
+ $("day-summary").textContent=(current().title||"DAY "+(active+1))+" · "+stops.length+"곳 · "+complete+"곳 완료";
  $("schedule-title").textContent=(current().date||"DAY "+(active+1))+" 일정";
- $("stops").replaceChildren();
+ const next=$("next-stop");next.replaceChildren();next.hidden=nextIndex<0;
+ if(nextIndex>=0){const n=stops[nextIndex],p=state.places[n.pid];next.append(el("span","다음 방문 · "+(n.time||"시간 미정")+" "+p.name),navLink(p,n.mode,"길찾기"))}
+ $("stops").replaceChildren();rowNodes.clear();
  if(!stops.length)$("stops").append(el("p","보관함에서 장소를 추가하세요.","empty"));
+ if(collapseDone&&complete)$("stops").append(el("p","완료 "+complete+"곳 접힘 · 원래 방문 순서 유지","muted"));
+ function move(from,to){if(from===to||from<0||to<0||from>=stops.length||to>=stops.length)return;const [s]=stops.splice(from,1);stops.splice(to,0,s);focused=to;save();render()}
  stops.forEach((s,i)=>{
-  const p=state.places[s.pid],row=el("div",undefined,"item"),head=el("div",undefined,"item-title"+(s.done?" done":"")),done=el("input");
+  if(collapseDone&&s.done)return;
+  const p=state.places[s.pid],row=el("div",undefined,"item stop-card"+(i===focused?" focused-stop":"")),head=el("div",undefined,"item-title"+(s.done?" done":"")),done=el("input"),transport=el("div",undefined,"transport-card");
+  row.dataset.stopIndex=String(i);rowNodes.set(i,{row,transport});
   done.type="checkbox";done.checked=s.done;done.setAttribute("aria-label",p.name+" 방문 완료");done.onchange=()=>{s.done=done.checked;save();render()};
-  head.append(el("span",i+1,"number"),placeButton(p,s),done);
-  const fields=el("div",undefined,"fields"),time=el("input"),mode=el("select"),note=el("input");
-  time.type="time";time.value=s.time;time.setAttribute("aria-label","방문 시간");time.onchange=()=>{s.time=time.value;save()};
-  for(const [k,v] of Object.entries(modes)){const o=el("option",v);o.value=k;mode.append(o)}mode.value=s.mode;mode.setAttribute("aria-label","이전 장소에서 이동 수단");mode.onchange=()=>{s.mode=mode.value;save();render()};
-  note.placeholder="메모";note.value=s.note;note.oninput=()=>{s.note=note.value;save()};fields.append(time,mode,note);
-  const actions=el("div",undefined,"actions");
-  const move=j=>{[stops[i],stops[j]]=[stops[j],stops[i]];save();render()};
-  actions.append(button("↑",()=>move(i-1),i===0),button("↓",()=>move(i+1),i===stops.length-1),button("삭제",()=>{stops.splice(i,1);save();render()}),link("Google Maps",search(p)));
-  if(i>0)actions.append(link("이전 장소 → 여기",directions([state.places[stops[i-1].pid],p],s.mode)));
-  if(editing){row.append(head,fields,actions)}else{const meta=el("div",undefined,"stop-meta");meta.append(el("span",s.time||"시간 미정"),el("span",category(p)));if(i>0)meta.append(el("span",modes[s.mode]||"도보"));row.append(head,meta);if(s.note)row.append(el("p",s.note,"stop-note"));const links=el("div",undefined,"stop-links");links.append(link("Google Maps",search(p)));if(i>0)links.append(link("이전 장소 → 여기",directions([state.places[stops[i-1].pid],p],s.mode)));row.append(links)}$("stops").append(row);
+  head.append(el("span",i+1,"number"),placeButton(p),done);
+  const meta=el("div",undefined,"stop-meta");meta.append(el("span",s.time||"시간 미정"),el("span",category(p)),el("span",modes[s.mode]||"도보"));row.append(head,meta);
+  if(s.note)row.append(el("p",s.note,"stop-note"));
+  const actions=el("div",undefined,"actions stop-actions");actions.append(navLink(p,s.mode),editPlaceButton(p,s));
+  if(editing){
+   const drag=button("↕ 순서",()=>{});drag.draggable=true;drag.setAttribute("aria-label","드래그하여 순서 변경");
+   drag.ondragstart=e=>{dragIndex=i;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",String(i))};drag.ondragend=()=>{dragIndex=-1};
+   row.ondragover=e=>{if(dragIndex>=0)e.preventDefault()};row.ondrop=e=>{e.preventDefault();const from=dragIndex;dragIndex=-1;move(from,i)};
+   actions.append(drag,button("↑",()=>move(i,i-1),i===0),button("↓",()=>move(i,i+1),i===stops.length-1),button("삭제",()=>{stops.splice(i,1);save();render()}));
+  }
+  row.append(actions);if(i>0)$("stops").append(transport);$("stops").append(row);
  });
- $("route").disabled=stops.length<2;
- renderPlaces();
- drawMap();
+ $("route").disabled=nextIndex<0;
+ renderRouteCards();renderPlaces();drawMap();panel.scrollTop=scrollTop;focusMap(focused,false)
 }
 function textQuery(name,region){const n=name.trim(),r=region.trim();if(!r||/^https?:\/\//i.test(r))return n;if(r.toLowerCase().includes(n.toLowerCase()))return r;return n+" "+r}
 function openPlaceForm(p=null,stop=null){
  if($("planner").hidden||$("trip-editor").hidden||$("trip-editor").inert)return;
  closePlaceForm();const form=$("place-form"),panel=$("place-form-panel");
  if(p){
-  editingPlaceId=p.id;selectedPlaceId=p.placeId||"";form.elements.name.value=p.name;form.elements.nameJa.value=p.nameJa||"";form.elements.photoUrl.value=p.photoUrl||"";$("auto-query").value=p.nameJa||p.name;$("show-google-detail").hidden=!p.placeId;
+  editingPlaceId=p.id;selectedPlaceId=p.placeId||"";form.elements.name.value=p.name;form.elements.nameJa.value=p.nameJa||"";form.elements.photoUrl.value=p.photoUrl||"";$("copy-place-link").hidden=false;$("auto-query").value=p.nameJa||p.name;$("show-google-detail").hidden=!p.placeId;
   form.elements.q.value=p.region||(p.q!==p.name&&p.q!==p.nameJa?p.q||"":"");form.elements.cat.value=category(p);form.elements.lat.value=point(p)?p.lat:"";form.elements.lon.value=point(p)?p.lon:"";
   $("place-submit").textContent="수정 적용";if(selectedPlaceId||point(p))$("place-results").textContent="기존 위치 연결 유지 · 새 위치를 검색하면 교체됩니다.";
  }
- if(stop&&current().stops.includes(stop)){editingStop=stop;$("stop-fields").hidden=false;form.elements.stopTime.value=stop.time;form.elements.stopMode.value=stop.mode;form.elements.stopNote.value=stop.note}
+ if(stop&&current().stops.includes(stop)){editingStop=stop;$("stop-fields").hidden=false;form.elements.stopTime.value=stop.time;form.elements.stopMode.value=stop.mode;form.elements.stopNote.value=stop.note;form.elements.departureAt.value=stop.departureAt||""}
  $("place-sheet-title").textContent=p?"장소 수정":"장소 등록";panel.showModal();$("close-place-form").focus();
 }
 function previewPhoto(){
@@ -142,15 +206,22 @@ function renderPlaces(){
 
   const row=el("div",undefined,"item"),head=el("div",undefined,"item-title"),actions=el("div",undefined,"actions");
   head.append(placeButton(p),el("small",category(p),"category-tag"));if(p.region&&!/^https?:/i.test(p.region))row.append(el("p",p.region,"muted"));if(!p.placeId&&!point(p))row.append(el("p","지도 위치 미연결","muted"));if(p.note)row.append(el("p",p.note,"muted"));try{const u=new URL(p.url);if(u.protocol==="https:")actions.append(link("참고 링크",u.href))}catch{}
-  actions.append(button("+ 선택 날짜 일정",()=>{stops.push({uid:id(),pid:p.id,time:"",mode:"walking",done:false,note:""});save();render()}),link("지도 검색",search(p)),button("삭제",()=>{if(!confirm("보관함과 모든 일정에서 이 장소를 삭제할까요?"))return;if(editingPlaceId===p.id)closePlaceForm();for(const d of state.days)d.stops=d.stops.filter(s=>s.pid!==p.id);delete state.places[p.id];save();render()}));
+  actions.append(button("+ 선택 날짜 일정",()=>{stops.push({uid:id(),pid:p.id,time:"",mode:"walking",done:false,note:""});save();render()}),navLink(p,"walking"),editPlaceButton(p,null),button("삭제",()=>{if(!confirm("보관함과 모든 일정에서 이 장소를 삭제할까요?"))return;if(editingPlaceId===p.id)closePlaceForm();for(const d of state.days)d.stops=d.stops.filter(s=>s.pid!==p.id);delete state.places[p.id];save();render()}));
   const cat=el("select");cat.setAttribute("aria-label",p.name+" 카테고리 변경");for(const c of categories){const opt=el("option",c);opt.value=c;cat.append(opt)}cat.value=category(p);cat.onchange=()=>{p.cat=cat.value;save();render()};const label=el("label","카테고리");label.append(cat);row.prepend(head);row.append(label,actions);$("places").append(row);
  }
  if(!visible.length)$("places").append(el("p",all.length?"조건에 맞는 장소가 없습니다.":"아직 등록한 장소가 없습니다.","empty"));
 
 }
-function drawMap(){if($("map-pane").hidden)return;drawGoogleMap(current().stops.map(s=>({...state.places[s.pid],mode:s.mode,stopUid:s.uid})))}
+function drawMap(){if($("map-pane").hidden)return;focusMap(focused,false);drawGoogleMap(current().stops.map(s=>({...state.places[s.pid],mode:s.mode,stopUid:s.uid,done:s.done,departureAt:s.departureAt})),activeScope)}
 export function refreshMap(){drawMap()}
-$("draw-routes").onclick=drawRoutes;
+$("draw-routes").onclick=()=>drawRoutes(true);
+$("fit-map").onclick=fitMap;
+$("follow-map").onclick=()=>{followMap=!followMap;setFollow(followMap);$("follow-map").textContent="자동 이동 "+(followMap?"ON":"OFF");$("follow-map").setAttribute("aria-pressed",String(followMap))};
+$("collapse-completed").onclick=()=>{collapseDone=!collapseDone;render()};
+$("schedule-pane").addEventListener("scroll",requestScrollFocus,{passive:true});
+window.addEventListener("scroll",requestScrollFocus,{passive:true});
+setRouteHandler(items=>{routeInfo=new Map(items.filter(x=>x.route).map(x=>[x.uid,x.route]));renderRouteCards()});
+$("copy-place-link").onclick=async()=>{const p=state.places[editingPlaceId];if(!p)return;try{await navigator.clipboard.writeText(search(p));alert("지도 링크를 복사했습니다.")}catch{prompt("지도 링크 복사",search(p))}};
 $("edit-schedule").onclick=()=>{editing=!editing;render()};
 $("place-filter").oninput=renderPlaces;
 $("toggle-place-form").onclick=()=>openPlaceForm();
@@ -159,7 +230,7 @@ $("place-form-panel").addEventListener("cancel",e=>{e.preventDefault();closePlac
 $("preview-photo").onclick=previewPhoto;
 $("remove-photo").onclick=()=>{$("place-form").elements.photoUrl.value="";$("photo-preview").replaceChildren()};
 $("place-form").elements.photoUrl.oninput=()=>$("photo-preview").replaceChildren();
-setMarkerHandler((pid,uid,index)=>{const s=current().stops[index];if(s&&s.pid===pid&&s.uid===uid&&state.places[pid])openPlaceForm(state.places[pid],s)});
+setMarkerHandler((pid,uid,index)=>{const s=current().stops[index];if(s&&s.pid===pid&&s.uid===uid&&state.places[pid])selectStop(index,true)});
 
 $("auto-search").onclick=()=>{
  const q=$("auto-query").value.trim();if(!q){alert("검색어를 입력하세요.");return}
@@ -195,9 +266,10 @@ $("place-form").onsubmit=e=>{
  const p={...(old||{}),id:old?.id||id(),name,nameJa,photoUrl,q:str(/^https?:\/\//i.test(region)?region:textQuery(nameJa||name,region),2000),region,cat:str(f.get("cat"),40),placeId:selectedPlaceId,lat:lat===""?null:Number(lat),lon:lon===""?null:Number(lon)};
  if((p.lat!==null||p.lon!==null)&&!point(p)){alert("좌표는 위도와 경도를 함께 입력하세요.");return}
  if(!p.placeId&&!point(p)&&!confirm("지도 위치가 연결되지 않았습니다. 위치 검색 없이 등록할까요?"))return;
- state.places[p.id]=p;if(editingStop&&current().stops.includes(editingStop)){editingStop.time=str(f.get("stopTime"),5);editingStop.mode=Object.hasOwn(modes,f.get("stopMode"))?f.get("stopMode"):"walking";editingStop.note=str(f.get("stopNote"),300)}categoryFilter=category(p);$("place-filter").value="";closePlaceForm();save();render()
+ const depRaw=str(f.get("departureAt"),40).trim();if(editingStop&&depRaw&&!departureValue(depRaw)){alert("출발 시각은 2026-12-05T10:30+09:00 형식으로 입력하세요.");return}
+ state.places[p.id]=p;if(editingStop&&current().stops.includes(editingStop)){editingStop.time=str(f.get("stopTime"),5);editingStop.mode=Object.hasOwn(modes,f.get("stopMode"))?f.get("stopMode"):"walking";editingStop.note=str(f.get("stopNote"),300);editingStop.departureAt=departureValue(depRaw)}categoryFilter=category(p);$("place-filter").value="";closePlaceForm();save();render()
 };
-$("route").onclick=()=>{const s=current().stops;if(s.length<2)return;const mode=s[1].mode;if(s.length>5||s.slice(1).some(x=>x.mode!==mode)||(mode==="transit"&&s.length>2)){alert("혼합 교통수단 또는 여러 경유지가 있는 일정입니다. 각 장소의 ‘이전 장소 → 여기’ 링크를 사용하세요.");return}window.open(directions(s.map(x=>state.places[x.pid]),mode),"_blank","noopener,noreferrer")};
+$("route").onclick=()=>{const s=current().stops.find(x=>!x.done);if(s)window.open(directions(state.places[s.pid],s.mode),"_blank","noopener,noreferrer")};
 $("export").onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="trip-planner-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $("import").onclick=()=>$("file").click();
 $("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const next=normalize(JSON.parse(await f.text()));if(confirm("현재 여행을 백업의 내용으로 교체할까요?")){state=next;active=0;closePlaceForm();save();render()}}catch(err){alert("불러오기 실패: "+err.message)}finally{e.target.value=""}};
