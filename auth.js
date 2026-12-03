@@ -31,14 +31,24 @@ function explain(error) {
   };
   return messages[error?.code] || "인증에 실패했습니다. (" + (error?.code || "unknown") + ")";
 }
-onAuthStateChanged(auth, user => {
-  $("google-login").hidden = !!user;
-  $("account-info").hidden = !user;
-  $("account-email").textContent = user?.email || "";
-  $("account-uid").textContent = user?.uid || "";
-  status.textContent = user ? "Google 인증 완료 · 관리자 접근 권한 등록 대기 중" : "Google 계정으로 로그인하세요.";
+let session=null, generation=0;
+onAuthStateChanged(auth, async user => {
+  const token=++generation;
+  if(session){session.stop();session=null;}
+  $("planner").hidden=true;$("planner").inert=true;
+  $("google-login").hidden=!!user;
+  $("account-info").hidden=!user;
+  $("account-email").textContent=user?.email||"";
+  $("account-uid").textContent=user?.uid||"";
+  status.textContent=user?"Google 인증 완료 · Firestore 접근 확인 중…":"Google 계정으로 로그인하세요.";
   setBusy(false);
-}, error => { status.textContent = explain(error); setBusy(false); });
+  if(!user)return;
+  try {
+    const {connect}=await import("./cloud.js");
+    if(token!==generation)return;
+    session=connect(app,user,msg=>{if(token===generation)status.textContent=msg});
+  } catch(error){if(token===generation)status.textContent="공유 서비스 연결 실패: "+(error?.message||"unknown");}
+}, error => {++generation;if(session){session.stop();session=null;} $("planner").hidden=true;$("planner").inert=true;status.textContent=explain(error);setBusy(false);});
 $("google-login").onclick = async () => {
   if (busy) return;
   setBusy(true);
@@ -49,6 +59,7 @@ $("google-login").onclick = async () => {
 };
 $("logout").onclick = async () => {
   if (busy) return;
+  if(session?.hasDraft()&&!confirm("저장되지 않은 변경사항을 버리고 로그아웃할까요?"))return;
   setBusy(true);
   try { await signOut(auth); }
   catch (error) { status.textContent = explain(error); }
