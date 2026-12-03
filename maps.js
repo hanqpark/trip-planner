@@ -165,11 +165,11 @@ export async function findPlaces(query, onChoose){
      if(token!==activeSearch||!canCall())return;
      checked=true;address.textContent=place.formattedAddress||"주소 정보 없음 · Google Maps에서 확인하세요.";
      inspect.textContent="주소 확인 완료";choose.disabled=false;
-    }catch(e){if(token===activeSearch){address.textContent="주소 조회 실패 · 다시 시도하거나 Google Maps에서 확인하세요.";choose.disabled=false}}
+    }catch(e){if(token===activeSearch){address.textContent="주소 조회 실패 · 다시 시도하거나 Google Maps에서 확인하세요.";choose.disabled=true}}
     finally{checking=false;if(token===activeSearch)inspect.disabled=checked}
    };
    inspect.onclick=check;
-   choose.onclick=()=>{if(token!==activeSearch||!canCall())return;onChoose(pid);activeSearch++;results.replaceChildren();const msg=document.createElement("p");msg.textContent="후보 "+(i+1)+" 연결 완료 · 입력한 장소명으로 등록하세요.";results.append(msg)};
+   choose.onclick=()=>{if(token!==activeSearch||!canCall())return;onChoose(pid);activeSearch++;displayedQuery="";results.replaceChildren();const msg=document.createElement("p");msg.textContent="후보 "+(i+1)+" 연결 완료 · 입력한 장소명으로 등록하세요.";results.append(msg)};
    actions.append(inspect,choose,link);row.append(name,address,actions);results.append(row);candidates.push(check);
   }
   // At most one automatic Details request; other candidates are explicitly inspected.
