@@ -1,4 +1,4 @@
-import { drawMap as drawGoogleMap, clearMap, configureMaps, findPlaces, resetSearch, drawRoutes } from "./maps.js";
+import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes } from "./maps.js";
 const $=id=>document.getElementById(id);
 const KEY="trip-planner-v1";
 const id=()=>crypto.randomUUID();
@@ -72,7 +72,7 @@ function render(){
  drawMap();
 }
 function drawMap(){drawGoogleMap(current().stops.map(s=>({...state.places[s.pid],mode:s.mode})))}
-$("maps-key").onclick=configureMaps;
+export function refreshMap(){drawMap()}
 $("draw-routes").onclick=drawRoutes;
 $("place-search").onclick=()=>{const form=$("place-form"),q=form.elements.q.value.trim()||form.elements.name.value.trim();if(!q){alert("장소 이름 또는 검색어를 입력하세요.");return}selectedPlaceId="";findPlaces(q,pid=>{selectedPlaceId=pid})};
 $("place-form").elements.q.oninput=()=>{selectedPlaceId="";resetSearch()};
