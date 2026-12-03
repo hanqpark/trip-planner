@@ -11,13 +11,13 @@ function normalize(raw){
  const out={version:1,title:str(raw.title||"불러온 여행",100),days:[],places:{}}, keys=new Map();
  for(const [key,p] of Object.entries(raw.places)){
   if(!p||typeof p.name!=="string"||!p.name.trim())throw Error("잘못된 장소");
-  const pid=id();keys.set(key,pid);out.places[pid]={id:pid,name:str(p.name,160),q:str(p.q||p.name,2000),cat:str(p.cat,40),lat:point(p)?p.lat:null,lon:point(p)?p.lon:null};
+  const pid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)?key:id();keys.set(key,pid);out.places[pid]={id:pid,name:str(p.name,160),q:str(p.q||p.name,2000),cat:str(p.cat,40),url:str(p.url,2000),note:str(p.note),lat:point(p)?p.lat:null,lon:point(p)?p.lon:null};
  }
  for(const d of raw.days){
   if(!d||!Array.isArray(d.stops))throw Error("잘못된 날짜");
   out.days.push({date:str(d.date,50),title:str(d.title,100),stops:d.stops.map(s=>{
    if(!s||!keys.has(s.pid))throw Error("장소 참조 오류");
-   return {uid:id(),pid:keys.get(s.pid),time:str(s.time,5),mode:Object.hasOwn(modes,s.mode)?s.mode:"walking",done:!!s.done,note:str(s.note)};
+   return {uid:typeof s.uid==="string"&&s.uid.length<100?s.uid:id(),pid:keys.get(s.pid),time:str(s.time,5),mode:Object.hasOwn(modes,s.mode)?s.mode:"walking",done:!!s.done,note:str(s.note)};
   })});
  }
  return out;
@@ -62,7 +62,7 @@ function render(){
  $("places").replaceChildren();
  for(const p of Object.values(state.places)){
   const row=el("div",undefined,"item"),head=el("div",undefined,"item-title"),actions=el("div",undefined,"actions");
-  head.append(el("strong",p.name),el("small",p.cat||"기타"));
+  head.append(el("strong",p.name),el("small",p.cat||"기타"));if(p.note)row.append(el("p",p.note,"muted"));try{const u=new URL(p.url);if(u.protocol==="https:")actions.append(link("참고 링크",u.href))}catch{}
   actions.append(button("+ 오늘 일정",()=>{stops.push({uid:id(),pid:p.id,time:"",mode:"walking",done:false,note:""});save();render()}),link("지도 검색",search(p)),button("좌표 수정",()=>{const a=prompt("위도, 경도 (예: 35.68, 139.76)",point(p)?p.lat+", "+p.lon:"");if(a===null)return;const parts=a.split(",").map(s=>s.trim());if(parts.length!==2||parts.some(s=>!s)||!point({lat:Number(parts[0]),lon:Number(parts[1])})){alert("올바른 위도, 경도를 입력하세요.");return}p.lat=Number(parts[0]);p.lon=Number(parts[1]);save();render()}),button("삭제",()=>{if(!confirm("보관함과 모든 일정에서 이 장소를 삭제할까요?"))return;for(const d of state.days)d.stops=d.stops.filter(s=>s.pid!==p.id);delete state.places[p.id];save();render()}));
   row.append(head,actions);$("places").append(row);
  }
