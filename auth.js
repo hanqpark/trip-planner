@@ -11,6 +11,8 @@ const app = initializeApp({
   appId: "1:761896044235:web:664fca20b9519ea02f7d4e"
 });
 const auth = getAuth(app);
+// Remove the old device-local Maps key even before sign-in.
+try { localStorage.removeItem("trip-planner-maps-browser-key-v1"); } catch {}
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 const $ = id => document.getElementById(id);
@@ -61,7 +63,7 @@ $("logout").onclick = async () => {
   if (busy) return;
   if(session?.hasDraft()&&!confirm("저장되지 않은 변경사항을 버리고 로그아웃할까요?"))return;
   setBusy(true);
-  try { await signOut(auth); }
+  try { await signOut(auth); location.reload(); }
   catch (error) { status.textContent = explain(error); }
   finally { setBusy(false); }
 };
