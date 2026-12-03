@@ -164,8 +164,9 @@ setMarkerHandler((pid,uid,index)=>{const s=current().stops[index];if(s&&s.pid===
 $("auto-search").onclick=()=>{
  const q=$("auto-query").value.trim();if(!q){alert("검색어를 입력하세요.");return}
  searchUIKit(q,(pid,query)=>{
-  const f=$("place-form");resetSearch();selectedPlaceId=pid;
-  f.elements.name.value=query.slice(0,160);f.elements.nameJa.value="";f.elements.q.value="";f.elements.lat.value="";f.elements.lon.value="";
+  const f=$("place-form"),old=state.places[editingPlaceId];resetSearch();
+  if(!old||pid!==old.placeId){f.elements.name.value=query.slice(0,160);f.elements.nameJa.value="";f.elements.q.value="";f.elements.lat.value="";f.elements.lon.value="";f.elements.cat.value="기타";f.elements.photoUrl.value="";$("photo-preview").replaceChildren()}
+  selectedPlaceId=pid;
   $("show-google-detail").hidden=false;
  });
 };
@@ -180,7 +181,7 @@ $("place-search").onclick=()=>{
 function locationInputChanged(){resetAutoSearch();$("show-google-detail").hidden=true;selectedPlaceId="";const form=$("place-form");form.elements.lat.value="";form.elements.lon.value="";resetSearch()}
 $("place-form").elements.q.oninput=locationInputChanged;
 // Translating or renaming a label does not move an already-linked location.
-for(const key of ["name","nameJa"])$("place-form").elements[key].oninput=()=>{const old=state.places[editingPlaceId];if(!old||selectedPlaceId!==old.placeId){selectedPlaceId="";resetAutoSearch();$("show-google-detail").hidden=true}resetSearch();if(selectedPlaceId||($("place-form").elements.lat.value!==""&&$("place-form").elements.lon.value!==""))$("place-results").textContent="기존 위치 유지 · 다른 장소로 바꾸려면 위치 검색을 하세요."};
+for(const key of ["name","nameJa"])$("place-form").elements[key].oninput=()=>{resetSearch();if(selectedPlaceId||($("place-form").elements.lat.value!==""&&$("place-form").elements.lon.value!==""))$("place-results").textContent="기존 위치 유지 · 다른 장소로 바꾸려면 위치 검색을 하세요."};
 for(const key of ["lat","lon"])$("place-form").elements[key].oninput=()=>{resetAutoSearch();$("show-google-detail").hidden=true;selectedPlaceId="";resetSearch()};
 $("trip").oninput=e=>{state.title=str(e.target.value,100);save()};
 $("date").oninput=e=>{current().date=str(e.target.value,50);save()};$("date").onchange=()=>render();
