@@ -1,4 +1,4 @@
-import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler } from "./maps.js";
+import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch } from "./maps.js";
 const $=id=>document.getElementById(id);
 const KEY="trip-planner-v1";
 const id=()=>crypto.randomUUID();
@@ -47,7 +47,7 @@ function category(p){
 }
 function closePlaceForm(){
  const panel=$("place-form-panel");if(panel.open)panel.close();
- editingPlaceId="";editingStop=null;selectedPlaceId="";$("place-form").reset();$("manual-coordinates").open=false;$("stop-fields").hidden=true;$("photo-preview").replaceChildren();resetSearch();$("place-submit").textContent="장소 등록";
+ editingPlaceId="";editingStop=null;selectedPlaceId="";resetAutoSearch();$("show-google-detail").hidden=true;$("place-form").reset();$("manual-coordinates").open=false;$("stop-fields").hidden=true;$("photo-preview").replaceChildren();resetSearch();$("place-submit").textContent="장소 등록";
 }
 function resetEditorView(){
  editing=false;categoryFilter="전체";$("place-filter").value="";
@@ -116,7 +116,7 @@ function openPlaceForm(p=null,stop=null){
  if($("planner").hidden||$("trip-editor").hidden||$("trip-editor").inert)return;
  closePlaceForm();const form=$("place-form"),panel=$("place-form-panel");
  if(p){
-  editingPlaceId=p.id;selectedPlaceId=p.placeId||"";form.elements.name.value=p.name;form.elements.nameJa.value=p.nameJa||"";form.elements.photoUrl.value=p.photoUrl||"";
+  editingPlaceId=p.id;selectedPlaceId=p.placeId||"";form.elements.name.value=p.name;form.elements.nameJa.value=p.nameJa||"";form.elements.photoUrl.value=p.photoUrl||"";$("auto-query").value=p.nameJa||p.name;$("show-google-detail").hidden=!p.placeId;
   form.elements.q.value=p.region||(p.q!==p.name&&p.q!==p.nameJa?p.q||"":"");form.elements.cat.value=category(p);form.elements.lat.value=point(p)?p.lat:"";form.elements.lon.value=point(p)?p.lon:"";
   $("place-submit").textContent="수정 적용";if(selectedPlaceId||point(p))$("place-results").textContent="기존 위치 연결 유지 · 새 위치를 검색하면 교체됩니다.";
  }
@@ -161,16 +161,27 @@ $("remove-photo").onclick=()=>{$("place-form").elements.photoUrl.value="";$("pho
 $("place-form").elements.photoUrl.oninput=()=>$("photo-preview").replaceChildren();
 setMarkerHandler((pid,uid,index)=>{const s=current().stops[index];if(s&&s.pid===pid&&s.uid===uid&&state.places[pid])openPlaceForm(state.places[pid],s)});
 
+$("auto-search").onclick=()=>{
+ const q=$("auto-query").value.trim();if(!q){alert("검색어를 입력하세요.");return}
+ searchUIKit(q,(pid,query)=>{
+  const f=$("place-form");resetSearch();selectedPlaceId=pid;
+  f.elements.name.value=query.slice(0,160);f.elements.nameJa.value="";f.elements.q.value="";f.elements.lat.value="";f.elements.lon.value="";
+  $("show-google-detail").hidden=false;
+ });
+};
+$("auto-query").oninput=resetAutoSearch;
+$("auto-query").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();if(!$("auto-search").disabled)$("auto-search").click()}};
+$("show-google-detail").onclick=()=>{if(selectedPlaceId)void showGoogleDetails(selectedPlaceId)};
 $("place-search").onclick=()=>{
  const form=$("place-form"),name=form.elements.name.value.trim(),region=form.elements.q.value.trim();
  if(!name){alert("장소 이름을 입력하세요.");return}
- findPlaces(textQuery(form.elements.nameJa.value.trim()||name,region),pid=>{selectedPlaceId=pid;form.elements.lat.value="";form.elements.lon.value=""});
+ resetAutoSearch();findPlaces(textQuery(form.elements.nameJa.value.trim()||name,region),pid=>{selectedPlaceId=pid;form.elements.lat.value="";form.elements.lon.value="";$("show-google-detail").hidden=false});
 };
-function locationInputChanged(){selectedPlaceId="";const form=$("place-form");form.elements.lat.value="";form.elements.lon.value="";resetSearch()}
+function locationInputChanged(){resetAutoSearch();$("show-google-detail").hidden=true;selectedPlaceId="";const form=$("place-form");form.elements.lat.value="";form.elements.lon.value="";resetSearch()}
 $("place-form").elements.q.oninput=locationInputChanged;
 // Translating or renaming a label does not move an already-linked location.
-for(const key of ["name","nameJa"])$("place-form").elements[key].oninput=()=>{const old=state.places[editingPlaceId];if(!old||selectedPlaceId!==old.placeId)selectedPlaceId="";resetSearch();if(selectedPlaceId||($("place-form").elements.lat.value!==""&&$("place-form").elements.lon.value!==""))$("place-results").textContent="기존 위치 유지 · 다른 장소로 바꾸려면 위치 검색을 하세요."};
-for(const key of ["lat","lon"])$("place-form").elements[key].oninput=()=>{selectedPlaceId="";resetSearch()};
+for(const key of ["name","nameJa"])$("place-form").elements[key].oninput=()=>{const old=state.places[editingPlaceId];if(!old||selectedPlaceId!==old.placeId){selectedPlaceId="";resetAutoSearch();$("show-google-detail").hidden=true}resetSearch();if(selectedPlaceId||($("place-form").elements.lat.value!==""&&$("place-form").elements.lon.value!==""))$("place-results").textContent="기존 위치 유지 · 다른 장소로 바꾸려면 위치 검색을 하세요."};
+for(const key of ["lat","lon"])$("place-form").elements[key].oninput=()=>{resetAutoSearch();$("show-google-detail").hidden=true;selectedPlaceId="";resetSearch()};
 $("trip").oninput=e=>{state.title=str(e.target.value,100);save()};
 $("date").oninput=e=>{current().date=str(e.target.value,50);save()};$("date").onchange=()=>render();
 $("day-title").oninput=e=>{current().title=str(e.target.value,100);save()};
