@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#163d39">
 <title>Trip Planner</title>
-<link rel="stylesheet" href="./style.css?v=0.6">
+<link rel="stylesheet" href="./style.css?v=0.7">
 <script type="module" src="./auth.js"></script>
 </head>
 <body>
-<header class="app-header"><div class="wrap"><strong>Trip Planner</strong><small>V0.6</small></div></header>
+<header class="app-header"><div class="wrap"><strong>Trip Planner</strong><small>V0.7</small></div></header>
 <main class="wrap">
 <section class="panel auth-panel" id="auth-panel">
 <h2>우리 둘만의 여행</h2>
@@ -51,8 +51,8 @@
 <p id="place-count" class="muted" role="status"></p>
 <div id="places"></div>
 </section>
-<dialog id="place-form-panel" class="place-sheet" aria-labelledby="place-sheet-title"><div class="sheet-heading"><h2 id="place-sheet-title">장소 등록</h2><button id="close-place-form" type="button" aria-label="편집 닫기">닫기</button></div><form id="place-form">
-<div class="fields"><label>한국어 장소명<input name="name" required maxlength="160" placeholder="예: 하나야마 우동" autocomplete="off"></label><label>일본어 장소명 (선택)<input name="nameJa" maxlength="160" lang="ja" placeholder="例：花山うどん" autocomplete="off"></label><label>지역 또는 주소 (선택)<input name="q" maxlength="500" placeholder="예: 일본 도쿄 긴자" autocomplete="off"></label><label>분류<select name="cat"><option>식당</option><option>카페</option><option>호텔/숙소</option><option>쇼핑</option><option>관광</option><option>바/이자카야</option><option>교통</option><option>기타</option></select></label></div><div class="photo-fields"><label>대표 사진 URL (선택)<input name="photoUrl" type="url" inputmode="url" maxlength="2000" placeholder="https://…" autocomplete="off"></label><div class="actions"><button id="preview-photo" type="button">사진 미리보기</button><button id="remove-photo" type="button">사진 제거</button></div><div id="photo-preview" class="photo-preview" aria-live="polite"></div><p class="muted">사용이 허용된 HTTPS 이미지 직접 링크를 입력하세요. 외부 서버의 차단 또는 삭제로 표시되지 않을 수 있습니다.</p></div><fieldset id="stop-fields" hidden><legend>선택한 일정</legend><div class="fields"><label>방문 시간<input name="stopTime" type="time"></label><label>이동 수단<select name="stopMode"><option value="walking">도보</option><option value="transit">대중교통</option><option value="driving">차량</option></select></label><label>일정 메모<input name="stopNote" maxlength="300"></label></div></fieldset><details id="manual-coordinates"><summary>고급 설정 · 좌표 직접 입력</summary><div class="fields"><label>위도 (선택)<input name="lat" type="number" step="any" min="-90" max="90"></label><label>경도 (선택)<input name="lon" type="number" step="any" min="-180" max="180"></label></div></details>
+<dialog id="place-form-panel" class="place-sheet" aria-labelledby="place-sheet-title"><div class="sheet-heading"><h2 id="place-sheet-title">장소 등록</h2><button id="close-place-form" type="button" aria-label="편집 닫기">닫기</button></div><form id="place-form"><section class="auto-search"><label>Google 장소 검색<input id="auto-query" maxlength="300" placeholder="예: 하나야마 우동 긴자" autocomplete="off"></label><div class="actions"><button type="button" id="auto-search" disabled>장소 검색</button><small id="search-usage" aria-live="polite">사용량 연결 대기</small></div><div id="auto-results" aria-live="polite"></div><div id="google-detail" aria-live="polite"></div><div id="google-names" aria-live="polite"></div><div class="actions"><button type="button" id="show-google-detail" hidden>Google 장소 정보 보기</button></div><p class="muted">검색 결과를 선택하면 장소 ID와 검색어가 등록됩니다. Google 제공 이름·주소·사진은 조회 화면에만 표시되며 저장하지 않습니다.</p></section>
+<div class="fields"><label>내 장소명 / 한국어 별칭<input name="name" required maxlength="160" placeholder="예: 하나야마 우동" autocomplete="off"></label><label>일본어 장소명 (선택)<input name="nameJa" maxlength="160" lang="ja" placeholder="例：花山うどん" autocomplete="off"></label><label>지역 또는 주소 (선택)<input name="q" maxlength="500" placeholder="예: 일본 도쿄 긴자" autocomplete="off"></label><label>분류<select name="cat"><option>식당</option><option>카페</option><option>호텔/숙소</option><option>쇼핑</option><option>관광</option><option>바/이자카야</option><option>교통</option><option>기타</option></select></label></div><div class="photo-fields"><label>대표 사진 URL (선택)<input name="photoUrl" type="url" inputmode="url" maxlength="2000" placeholder="https://…" autocomplete="off"></label><div class="actions"><button id="preview-photo" type="button">사진 미리보기</button><button id="remove-photo" type="button">사진 제거</button></div><div id="photo-preview" class="photo-preview" aria-live="polite"></div><p class="muted">사용이 허용된 HTTPS 이미지 직접 링크를 입력하세요. 외부 서버의 차단 또는 삭제로 표시되지 않을 수 있습니다.</p></div><fieldset id="stop-fields" hidden><legend>선택한 일정</legend><div class="fields"><label>방문 시간<input name="stopTime" type="time"></label><label>이동 수단<select name="stopMode"><option value="walking">도보</option><option value="transit">대중교통</option><option value="driving">차량</option></select></label><label>일정 메모<input name="stopNote" maxlength="300"></label></div></fieldset><details id="manual-coordinates"><summary>고급 설정 · 좌표 직접 입력</summary><div class="fields"><label>위도 (선택)<input name="lat" type="number" step="any" min="-90" max="90"></label><label>경도 (선택)<input name="lon" type="number" step="any" min="-180" max="180"></label></div></details>
 <div class="actions"><button type="button" id="place-search" disabled>위치 검색</button></div><div id="place-results" aria-live="polite"></div><p class="muted">위치 변경이 필요한 경우 검색 후 후보를 선택하세요. 장소 수정은 이 장소가 포함된 모든 일정에 적용됩니다.</p><div class="sheet-footer"><button class="primary" id="place-submit" type="submit">장소 등록</button></div></form></dialog>
 
 </div>
@@ -65,7 +65,7 @@
 <div class="actions"><button id="remove-trip" type="button" class="danger">공유 여행 삭제</button></div>
 </div>
 <div class="settings-group"><h2>지도 설정</h2><button id="maps-key" type="button" disabled>지도 설정 다시 읽기</button><p id="map-config-status" class="muted" role="status"></p></div>
-<div class="settings-group"><h2>계정</h2><div id="account-slot"></div></div>
+<div class="settings-group"><h2>API 사용량</h2><p id="usage-status" class="muted" role="status">사용량 연결 대기</p><div id="usage-list"></div><button id="usage-refresh" type="button">사용량 다시 확인</button><p class="muted">두 계정 합산 · 앱 요청 예약 건수 · 미국 태평양 시간 기준 월별 집계. Google 실제 청구량과 다를 수 있습니다. 기존 요청과 외부 사용량은 포함하지 않습니다.</p></div><div class="settings-group"><h2>계정</h2><div id="account-slot"></div></div>
 </section>
 <nav id="app-tabs" aria-label="주 메뉴" class="bottom-tabs">
 <button id="tab-map" type="button" aria-pressed="false"><span aria-hidden="true">⌖</span>지도</button>
