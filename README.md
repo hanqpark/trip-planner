@@ -1,10 +1,17 @@
-# Trip Planner (v0.4.1)
+# Trip Planner (v0.5)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
 ## Deploy
 Settings → Pages → Deploy from a branch → main → / (root).
 Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
+
+## Mobile UI
+- Compact header and shared trip selector; the login card is hidden only after server-confirmed authorization. Account controls move to More and return to login on access loss.
+- Four bottom tabs: Map (selected date map above read-first itinerary), Itinerary (list only), Places (categorized library), More (trip management, backups, account, map settings).
+- Date selection and unsaved edits survive tab switches. The itinerary Edit button reveals date and stop editing controls; completion checkboxes and map links remain available in read mode. Save remains explicit in the top trip bar.
+- Places are grouped and searchable, with eight category filters: hotel/lodging, restaurant, café, shopping, sightseeing, bar/izakaya, transport, other. Existing aliases are grouped for display without modifying stored categories; users can reclassify places explicitly.
+- Maps are initialized only in the visible map tab. Route calculation remains opt-in.
 
 ## Shared trips
 - Authorized accounts can create, select, edit, delete and import separate trips.
@@ -37,6 +44,8 @@ The browser Firebase API key is public configuration. Restrict it to required Fi
 3. Unapproved account receives permission-denied and cannot open planner.
 4. Concurrent edits: second stale save fails rather than overwriting the first.
 5. Delete the test trip, then import real travel data only after access checks pass.
+6. Verify that authorized login hides the login card; trip selection opens Map, with itinerary below it. Switch tabs and dates, filter places, reclassify a place, edit a stop and save. Verify More contains account, backup and map controls. Test on phone and tablet, including map redraw after tab switches.
+7. Confirm an unapproved account cannot reveal the planner or read map config.
 
 ## Limitations
 No offline edits persistence, bulk geocoding of legacy places, collaborative merge, or offline map cache. A trip payload is capped at 700 KB. The repository is public; the Firestore rules, not the frontend, protect shared data. Firebase Console and live authenticated behavior must be tested by project owners.
