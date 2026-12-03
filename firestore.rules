@@ -1,0 +1,9 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Enrollment phase: no client reads or writes until both UIDs are authorized.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
