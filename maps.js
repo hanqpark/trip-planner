@@ -6,6 +6,14 @@ let map=null, markers=[], lines=[], routeLines=[], epoch=0, currentPoints=[], la
 let activeSearch=0, searchBusy=false, displayedQuery="";
 let rendering=null, routeBusy=false, routeResult=new Map();
 const locationPending=new Map();
+let wantedLocations=new Set(), needsFit=false;
+function fitCurrent(gm){
+ if(!visible()){needsFit=true;return}
+ needsFit=false;
+ const coords=currentPoints.filter(p=>p.pos).map(p=>p.pos);
+ const bounds=new gm.LatLngBounds();for(const pos of coords)bounds.extend(pos);
+ if(coords.length===1){map.setCenter(bounds.getCenter());map.setZoom(15)}else if(coords.length>1)map.fitBounds(bounds,32);else{map.setCenter({lat:20,lng:0});map.setZoom(2)}
+}
 const visible=()=>!$("planner").hidden&&!$("trip-editor").hidden&&!$("map-pane").hidden;
 const canCall=()=>!!browserKey&&!authFailed&&!$("planner").hidden;
 function syncSearch(){ $("place-search").disabled=!canCall()||searchBusy }
@@ -59,7 +67,7 @@ function clearOverlays(){
  markers=[];lines=[];routeLines=[];info?.close();
 }
 export function clearMap(){
- epoch++;activeSearch++;displayedQuery="";currentPoints=[];lastSignature="";rendering=null;routeResult.clear();
+ epoch++;activeSearch++;displayedQuery="";currentPoints=[];lastSignature="";rendering=null;routeResult.clear();wantedLocations.clear();needsFit=false;
  clearOverlays();if(map){map.setCenter({lat:20,lng:0});map.setZoom(2)}
  $("place-results").replaceChildren();syncSearch();syncRoutes();status("여행을 선택하세요.")
 }
@@ -73,7 +81,7 @@ async function position(p,gm,token){
  if(locationPending.has(key))return locationPending.get(key);
  const task=(async()=>{
   const {Place}=await gm.importLibrary("places");
-  if(!canCall()||token!==epoch)return null;
+  if(!canCall()||!wantedLocations.has(key)||locationPending.get(key)!==task)return null;
   const place=new Place({id:p.placeId});
   await place.fetchFields({fields:["location"]});
   return place.location?place.location.toJSON():null;
@@ -84,10 +92,11 @@ async function position(p,gm,token){
 export async function drawMap(stops){
  if(!visible())return;
  const signature=JSON.stringify(stops.map(s=>[s.name,s.lat,s.lon,s.placeId,s.mode]));
- if(rendering?.signature===signature)return rendering.task;
- if(signature===lastSignature&&map){window.google?.maps?.event?.trigger(map,"resize");return}
+ if(rendering?.signature===signature){await rendering.task;if(visible()&&needsFit&&map&&window.google?.maps)fitCurrent(window.google.maps);return}
+ if(signature===lastSignature&&map){const gm=window.google?.maps;gm?.event?.trigger(map,"resize");if(needsFit&&gm)fitCurrent(gm);return}
  if(!getKey()){status(configStatus);return}
  const token=++epoch;
+ wantedLocations=new Set(stops.filter(p=>!valid(p)&&p.placeId).map(locationKey));
  // Only reuse locations currently displayed by this map. No disk/Firestore cache.
  const displayed=new Map(currentPoints.filter(p=>p.pos&&!valid(p)&&p.placeId).map(p=>[locationKey(p),p.pos]));
  clearOverlays();currentPoints=[];lastSignature="";routeResult.clear();
@@ -104,17 +113,17 @@ export async function drawMap(stops){
    }));
    if(token!==epoch||!canCall())return;
    // If a tab was hidden while fetching, keep its displayed result ready, without another API request.
-   const bounds=new gm.LatLngBounds();let count=0;
+   let count=0;
    currentPoints=stops.map((p,i)=>({...p,pos:coords[i]}));
    coords.forEach((pos,i)=>{
     if(!pos)return;
-    count++;bounds.extend(pos);
+    count++;
     const marker=new gm.Marker({map,position:pos,label:String(i+1),title:stops[i].name});
     marker.addListener("click",()=>{const node=document.createElement("div");node.textContent=stops[i].name;info.setContent(node);info.open({map,anchor:marker})});
     markers.push(marker);
     if(i&&coords[i-1])lines.push(new gm.Polyline({map,path:[coords[i-1],pos],strokeColor:"#266b58",strokeOpacity:.65,strokeWeight:3}));
    });
-   if(count===1){map.setCenter(bounds.getCenter());map.setZoom(15)}else if(count>1)map.fitBounds(bounds,32);else{map.setCenter({lat:20,lng:0});map.setZoom(2)}
+   fitCurrent(gm);
    lastSignature=signature;
    status(count+" / "+stops.length+"개 장소 · 현재 선은 방문 순서입니다. 실제 경로는 버튼으로 계산하세요.");
   }catch(e){if(token===epoch){lastSignature="";status("지도 오류: "+(e.message||"API 설정을 확인하세요."))}}
