@@ -131,28 +131,50 @@ export async function drawMap(stops){
  rendering={signature,task:work};syncRoutes();
  try{await work}finally{if(rendering?.task===work){rendering=null;syncRoutes()}}
 }
+// Keep Text Search strictly IDs-only. Address and location are Essentials Place Details.
 export async function findPlaces(query, onChoose){
  const normalized=query.trim();
  if(!normalized||searchBusy||!canCall()||displayedQuery===normalized)return;
  const token=++activeSearch, results=$("place-results");
  displayedQuery="";searchBusy=true;syncSearch();results.replaceChildren();
- results.textContent="검색 중…";
+ results.textContent="후보 장소 검색 중…";
  try{
   const gm=await load(),{Place}=await gm.importLibrary("places");
   if(token!==activeSearch||!canCall())return;
-  const {places}=await Place.searchByText({textQuery:query.trim(),fields:["id","displayName","formattedAddress"],maxResultCount:5,language:"ko"});
-  if(token!==activeSearch||!getKey()||$("trip-editor").hidden)return;
+  const {places}=await Place.searchByText({textQuery:normalized,fields:["id"],maxResultCount:5,language:"ko"});
+  if(token!==activeSearch||!canCall()||$("trip-editor").hidden)return;
   displayedQuery=normalized;results.replaceChildren();
-  for(const p of places||[]){
+  const ids=[...new Set((places||[]).map(p=>p.id).filter(Boolean))].slice(0,5);
+  if(!ids.length){results.textContent="검색 결과가 없습니다. 도시명이나 주소를 함께 입력해 보세요.";return}
+  const intro=document.createElement("p");intro.className="muted";intro.textContent="후보 "+ids.length+"곳 · 첫 번째 후보의 주소를 확인합니다. 다른 후보는 필요한 경우에만 주소를 조회하세요.";results.append(intro);
+  const candidates=[];
+  for(const [i,pid] of ids.entries()){
    const row=document.createElement("div");row.className="item";
-   const name=document.createElement("strong");name.textContent=p.displayName||query;
-   const address=document.createElement("small");address.textContent=p.formattedAddress||"";
-   const b=document.createElement("button");b.type="button";b.textContent="이 장소 선택";
-   b.onclick=()=>{if(token!==activeSearch)return;onChoose(p.id);results.replaceChildren();const msg=document.createElement("p");msg.textContent="Google 장소 ID 연결 완료. 장소 이름을 확인하고 등록하세요.";results.append(msg)};
-   row.append(name,address,b);results.append(row);
+   const name=document.createElement("strong");name.textContent="후보 "+(i+1)+" · "+normalized;
+   const address=document.createElement("small");address.textContent="주소 미확인";
+   const actions=document.createElement("div");actions.className="actions";
+   const inspect=document.createElement("button");inspect.type="button";inspect.textContent="주소 확인";
+   const choose=document.createElement("button");choose.type="button";choose.textContent="이 장소 선택";choose.disabled=true;
+   const link=document.createElement("a");link.textContent="Google Maps에서 확인";link.target="_blank";link.rel="noopener noreferrer";link.href="https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:normalized,query_place_id:pid});
+   let checking=false,checked=false;
+   const check=async()=>{
+    if(checking||checked||token!==activeSearch||!canCall())return;
+    checking=true;inspect.disabled=true;address.textContent="주소 확인 중…";
+    try{
+     const place=new Place({id:pid});await place.fetchFields({fields:["formattedAddress"]});
+     if(token!==activeSearch||!canCall())return;
+     checked=true;address.textContent=place.formattedAddress||"주소 정보 없음 · Google Maps에서 확인하세요.";
+     inspect.textContent="주소 확인 완료";choose.disabled=false;
+    }catch(e){if(token===activeSearch){address.textContent="주소 조회 실패 · 다시 시도하거나 Google Maps에서 확인하세요.";choose.disabled=false}}
+    finally{checking=false;if(token===activeSearch)inspect.disabled=checked}
+   };
+   inspect.onclick=check;
+   choose.onclick=()=>{if(token!==activeSearch||!canCall())return;onChoose(pid);activeSearch++;results.replaceChildren();const msg=document.createElement("p");msg.textContent="후보 "+(i+1)+" 연결 완료 · 입력한 장소명으로 등록하세요.";results.append(msg)};
+   actions.append(inspect,choose,link);row.append(name,address,actions);results.append(row);candidates.push(check);
   }
-  if(!results.childNodes.length)results.textContent="검색 결과가 없습니다. 도시명이나 주소를 함께 입력해 보세요.";
- }catch(e){if(token===activeSearch)results.textContent="검색 실패: "+(e.message||"API 설정을 확인하세요.")}
+  // At most one automatic Details request; other candidates are explicitly inspected.
+  await candidates[0]();
+ }catch(e){if(token===activeSearch){displayedQuery="";results.textContent="검색 실패: "+(e.message||"API 설정을 확인하세요.")}}
  finally{searchBusy=false;syncSearch()}
 }
 export function resetSearch(){activeSearch++;displayedQuery="";$("place-results").replaceChildren();syncSearch()}
