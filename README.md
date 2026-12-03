@@ -1,10 +1,17 @@
-# Trip Planner (v0.8)
+# Trip Planner (v0.8.1)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
 ## Deploy
 Settings → Pages → Deploy from a branch → main → / (root).
 Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
+
+## v0.8.1 map readability and compact header
+- All routes have a white halo and dark outline. Walking uses thick green dashes; unknown/failed legs use shorter gray dashes and an explicit label. Official transit line colors remain intact, with stronger fallback colors. Nonfocused routes remain high contrast. All leg totals remain visible; detailed stations and individual mode labels show on the focused leg. Consecutive walking steps share a label.
+- External Maps searches and directions now prefer Japanese name + region, Korean name + region, or user-authored textual search query, with Place ID when available. Coordinates are only a fallback for unnamed places. Existing embedded map coordinates and saved data are unchanged. A previously saved Google Maps URL is not used in place of the named query.
+- On phones (up to 700px wide and at least 480px high), scrolling sufficiently down the independent itinerary hides the app header, trip selection, and date row. Returning to the top restores them. Short lists keep the header visible to avoid scroll-height oscillation. The compact header has a manual Travel/date restore button to access date selection and Save. Switching tabs/trips/dates resets the header.
+- The map overlay contains fit-all, auto-follow and three-state height buttons. Route refresh is under the map's ellipsis menu with a usage warning; the Schedule tab replaces the redundant Hide map button. Toolbar resize and scroll-driven collapse use only the existing map resize event, never the API query or route scheduler.
+- Existing Firestore rules, monthly caps and saved drafts are unchanged. Actual phone layout and Google Maps rendering need live verification. Release scripts and CSS use v0.8.1 versioned local URLs.
 
 ## v0.8 mobile map and travel routes
 - On phone-sized portrait screens, the map and trip/date selector stay above an independently scrollable itinerary. Map height has three sizes; use Hide map to switch to the schedule-only tab. Larger screens retain the responsive layout.
