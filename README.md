@@ -1,24 +1,30 @@
-# Trip Planner
+# Trip Planner (v0.3)
 
-A mobile-friendly static itinerary editor for GitHub Pages.
+Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
 ## Deploy
 Settings → Pages → Deploy from a branch → main → / (root).
-No build step or API key required. Use HTTPS.
+Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
 
-## Features
-- Editable days and visit order, times, transport and notes
-- Place library and visit checklist
-- Leaflet/OpenStreetMap markers and straight-line visit order for places with coordinates
-- Google Maps search and individual-leg directions
-- Browser LocalStorage and JSON import/export (supports the earlier Tokyo planner's places/days format)
+## Shared trips
+- Authorized accounts can create, select, edit, delete and import separate trips.
+- Each trip has a Firestore document under trips/{tripId} with a title, JSON payload, revision and update metadata.
+- The UI is revealed only after a server-confirmed Firestore collection read.
+- Explicit Save uses a transaction to compare the revision before updating. Clean drafts receive remote snapshots. Dirty drafts are not overwritten; conflicts require backing up and reloading. Offline saves are not supported.
+- Existing local trips remain on the original device until the user explicitly chooses to import them. JSON backups may contain private data; never commit them.
+- Map markers use Leaflet/OpenStreetMap and optional coordinates. Google Maps links provide actual directions.
 
-The repository contains no personal trip data. Backups may contain private information; do not commit them to a public repository.
+## Security
+The actual UID allowlist is maintained in Firebase Console. Grant only the two intended authenticated UIDs access to /trips/{document=**}, deny everything else. Do not publish actual UIDs or trip data in the repository. The checked-in firestore.rules is the original deny-all bootstrap rule, not the active cloud configuration; do NOT redeploy it over the published allowlist unless intentionally disabling access.
 
-## Firebase enrollment (v0.2)
-The public Firebase web configuration is in auth.js. Google sign-in uses the modular CDN SDK; Analytics is not initialized. Enable Google as an authentication provider and add hanqpark.github.io to Authorized domains. Both intended users must sign in and obtain their UID. The itinerary editor is temporarily hidden and app.js is not loaded; existing LocalStorage data is retained. No Firestore reads or writes are implemented. Publish firestore.rules manually in Firebase Console to keep all client access denied until UID-based access rules are ready. A repository commit does not deploy Firebase rules.
+The browser Firebase API key is public configuration. Restrict it to required Firebase APIs and do not use it for unrelated paid APIs. No Admin SDK keys are required.
 
-Next: authorize both UIDs in Firestore rules, implement shared trip documents and conflict-safe synchronization, and explicitly migrate existing local trips. Never commit service account keys or personal trip data.
+## Acceptance checks
+1. Approved account can log in and create a test trip, then add and save a stop.
+2. Second approved account can see the saved trip and changes.
+3. Unapproved account receives permission-denied and cannot open planner.
+4. Concurrent edits: second stale save fails rather than overwriting the first.
+5. Delete the test trip, then import real travel data only after access checks pass.
 
 ## Limitations
-No cross-device sync, automatic geocoding or offline map caching. Mixed transport itineraries use individual Google Maps links. External map assets require internet access. Browser storage can be cleared.
+No offline edits persistence, automatic geocoding, collaborative merge, or offline map cache. A trip payload is capped at 700 KB. The repository is public; the Firestore rules, not the frontend, protect shared data. Firebase Console and live authenticated behavior must be tested by project owners.
