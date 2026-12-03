@@ -60,7 +60,7 @@ export function parseDraft(value){return normalize(value)}
 const current=()=>state.days[active];
 function save(){onEdit()}
 export function setEditHandler(fn){onEdit=fn}
-export function loadDraft(value,preserveDay=false){const oldDay=active;routeInfo.clear();state=normalize(value);active=preserveDay?Math.min(oldDay,state.days.length-1):0;if(!preserveDay)resetEditorView();else closePlaceForm();render()}
+export function loadDraft(value,preserveDay=false){const oldDay=active;routeInfo.clear();state=normalize(value);active=preserveDay?Math.min(oldDay,state.days.length-1):0;if(!preserveDay){resetEditorView();clearMap()}else closePlaceForm();render()}
 export function getDraft(){return normalize(state)}
 export function blankTrip(){return blank()}
 export function readLegacy(){const raw=localStorage.getItem(KEY);return raw?normalize(JSON.parse(raw)):null}
@@ -112,12 +112,12 @@ function renderRouteCards(){
    if(ride){priorArrival=g.arrival;walkingAfter=0;walkingKnown=true}else if(g.kind==="walk"){if(Number.isFinite(g.duration))walkingAfter+=g.duration;else walkingKnown=false}
   }
   if(r.fare)detail.append(el("p","예상 교통비 "+r.fare,"muted"));
-  if(r.warnings?.length)for(const w of r.warnings)detail.append(el("p",w,"muted"));
+  if(r.warnings?.length)for(const w of r.warnings)summary.append(el("p",w,"muted"));
   const providers=new Map((r.attributions||[]).filter(a=>a.name).map(a=>[a.name,a.url]));for(const [name,url] of providers){try{const u=new URL(url);if(u.protocol==="https:"){detail.append(link(name,u.href));continue}}catch{}detail.append(el("small",name,"muted"))}
   detail.append(el("p","Google Maps · "+(r.departureAt?"설정한 출발 시각":"조회 시각")+" 기준 · 실제 이동 전 길찾기 확인","muted"));container.append(detail);
   summary.addEventListener("click",()=>selectStop(i,false));
  }
- $("travel-summary").textContent=known?"이동 "+fmtTime(total)+(knownDistance?" · "+fmtDistance(distance):"")+" ("+known+"/"+expected+"구간 조회"+(knownDistance!==known?" · 거리 일부":"")+")":"";
+ $("travel-summary").textContent=known?"이동 "+fmtTime(total)+(knownDistance?" · "+fmtDistance(distance):"")+" ("+known+"/"+expected+"구간 조회"+(knownDistance!==known?" · 거리 일부":"")+") · Google Maps":"";
 }
 function selectStop(index,scroll=false){
  if(index<0||index>=current().stops.length)return;
@@ -146,7 +146,7 @@ function render(){
  if(activeScope!==scope){focused=-1;routeInfo.clear();activeScope=scope}
  if(lastRouteSignature!==signature){routeInfo.clear();lastRouteSignature=signature}
  const nextIndex=stops.findIndex(s=>!s.done),complete=stops.filter(s=>s.done).length;
- if(focused<0||focused>=stops.length)focused=nextIndex>=0?nextIndex:stops.length?0:-1;
+ if(focused<0||focused>=stops.length||collapseDone&&stops[focused]?.done)focused=nextIndex>=0?nextIndex:stops.length?0:-1;
  $("day-summary").textContent=(current().title||"DAY "+(active+1))+" · "+stops.length+"곳 · "+complete+"곳 완료";
  $("schedule-title").textContent=(current().date||"DAY "+(active+1))+" 일정";
  const next=$("next-stop");next.replaceChildren();next.hidden=nextIndex<0;
@@ -216,6 +216,7 @@ function drawMap(){if($("map-pane").hidden)return;focusMap(focused,false);drawGo
 export function refreshMap(){drawMap()}
 $("draw-routes").onclick=()=>drawRoutes(true);
 $("fit-map").onclick=fitMap;
+let mapSize=0;$("map-size").onclick=()=>{mapSize=(mapSize+1)%3;const map=$("map");map.dataset.height=["normal","large","small"][mapSize];$("map-size").textContent=["지도 크기","지도 축소","지도 확대"][mapSize];requestAnimationFrame(()=>{refreshMap();fitMap()})};
 $("follow-map").onclick=()=>{followMap=!followMap;setFollow(followMap);$("follow-map").textContent="자동 이동 "+(followMap?"ON":"OFF");$("follow-map").setAttribute("aria-pressed",String(followMap))};
 $("collapse-completed").onclick=()=>{collapseDone=!collapseDone;render()};
 $("schedule-pane").addEventListener("scroll",requestScrollFocus,{passive:true});
