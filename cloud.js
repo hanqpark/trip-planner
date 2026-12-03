@@ -1,6 +1,6 @@
 import { getFirestore, collection, doc, onSnapshot, runTransaction, serverTimestamp, getDocFromServer } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap, parseDraft } from "./editor.js";
-import { setMapsConfig, clearMapsConfig, setUsageGate } from "./maps.js";
+import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap, parseDraft } from "./editor.js?v=0.8";
+import { setMapsConfig, clearMapsConfig, setUsageGate } from "./maps.js?v=0.8";
 
 const $=id=>document.getElementById(id);
 const payload=draft=>{const value=JSON.stringify(draft);if(new TextEncoder().encode(value).length>700000)throw Error("여행 데이터가 너무 큽니다. JSON으로 백업하고 분리해 주세요.");return value};
@@ -46,7 +46,7 @@ export function connect(app, user, report){
   $("usage-refresh").disabled=true;
   try{
    const snap=await getDocFromServer(ref);if(!valid()||token!==usageGeneration)return;
-   usagePeriod=month;usageData=usageCounts(snap.exists()?snap.data():{});usageMode="ready";setUsageGate(reserveUsage,"ready");renderUsage();
+   usagePeriod=month;usageData=usageCounts(snap.exists()?snap.data():{});usageMode="ready";setUsageGate(reserveUsage,"ready");renderUsage();if(selected)refreshMap();
    usageUnsub=onSnapshot(ref,{includeMetadataChanges:true},s=>{if(!valid()||token!==usageGeneration||s.metadata.fromCache||s.metadata.hasPendingWrites)return;const next=usageCounts(s.exists()?s.data():{});for(const k of Object.keys(next))usageData[k]=Math.max(usageData[k],next[k]);renderUsage()},error=>{if(valid()&&token===usageGeneration){usageMode="blocked";setUsageGate(null,"blocked");renderUsage("집계 연결 실패 · 다시 확인하세요.")}});
   }catch(error){
    if(!valid()||token!==usageGeneration)return;
@@ -60,7 +60,7 @@ export function connect(app, user, report){
  function applyView(){
   if(!selected)view="more";
   $("day-bar").hidden=view==="more";
-  $("map-pane").hidden=view!=="map";
+  $("map-pane").hidden=view!=="map";$("planner").classList.toggle("map-view",view==="map"&&!!selected);
   $("schedule-pane").hidden=view!=="map"&&view!=="schedule";
   $("places-pane").hidden=view!=="places";
   $("manage-pane").hidden=view!=="more";
@@ -75,7 +75,7 @@ export function connect(app, user, report){
   window.scrollTo(0,0);
  }
  for(const t of tabs)$("tab-"+t).onclick=()=>showTab(t);
- $("go-places").onclick=()=>showTab("places");
+ $("go-places").onclick=()=>showTab("places");$("hide-map").onclick=()=>showTab("schedule");
  function authorizedUI(){
   $("account-slot").append($("account-info"));
   $("auth-panel").hidden=true;
