@@ -70,13 +70,12 @@ function search(p){if(p.placeId)return "https://www.google.com/maps/search/?"+ne
 function query(p){return p.placeId?(p.nameJa||p.name):point(p)?p.lat+","+p.lon:(/^https?:/i.test(p.q)?p.name:p.q||p.name)}
 function directions(ps,mode){const params=new URLSearchParams({api:"1",origin:query(ps[0]),destination:query(ps.at(-1)),travelmode:mode});if(ps[0].placeId)params.set("origin_place_id",ps[0].placeId);if(ps.at(-1).placeId)params.set("destination_place_id",ps.at(-1).placeId);if(ps.length>2){params.set("waypoints",ps.slice(1,-1).map(query).join("|"));if(ps.slice(1,-1).every(p=>p.placeId))params.set("waypoint_place_ids",ps.slice(1,-1).map(p=>p.placeId).join("|"))}return "https://www.google.com/maps/dir/?"+params}
 const categorySymbols={"호텔/숙소":"▣","식당":"♨","카페":"☕","쇼핑":"◇","관광":"◎","바/이자카야":"♧","교통":"↔","기타":"•"};
-function photoThumb(p,preview=false){
+function photoThumb(p,preview=false,previewStatus=null){
  const box=el("span",undefined,preview?"photo-thumb preview-thumb":"photo-thumb"),fallback=el("span",categorySymbols[category(p)]||"•","photo-fallback");
  fallback.setAttribute("aria-hidden","true");box.append(fallback);
  const url=photoURL(p.photoUrl);if(!url)return box;
- const img=el("img");img.alt="";img.loading=preview?"eager":"lazy";img.decoding="async";img.referrerPolicy="no-referrer";img.hidden=true;
- img.onload=()=>{img.hidden=false;fallback.hidden=true};img.onerror=()=>{img.remove();fallback.hidden=false;if(preview)$("photo-preview-status").textContent="사진을 표시할 수 없습니다. 직접 이미지 링크인지 확인하세요."};
- if(preview)img.addEventListener("load",()=>{$("photo-preview-status").textContent="사진 표시 확인 완료"});
+ const img=el("img");img.alt="";img.loading=preview?"eager":"lazy";img.decoding="async";img.referrerPolicy="no-referrer";img.style.opacity="0";
+ img.onload=()=>{img.style.opacity="1";fallback.hidden=true;if(previewStatus)previewStatus.textContent="사진 표시 확인 완료"};img.onerror=()=>{img.remove();fallback.hidden=false;if(previewStatus)previewStatus.textContent="사진을 표시할 수 없습니다. 직접 이미지 링크인지 확인하세요."};
  box.append(img);img.src=url;return box
 }
 function placeButton(p,stop=null){
@@ -128,7 +127,7 @@ function previewPhoto(){
  const input=$("place-form").elements.photoUrl,raw=input.value.trim(),url=photoURL(raw),preview=$("photo-preview");
  preview.replaceChildren();if(!raw)return;
  if(!url){preview.textContent="HTTPS 이미지 URL을 입력하세요. API 키가 포함된 링크는 사용할 수 없습니다.";return}
- const msg=el("p","사진 불러오는 중…","muted");msg.id="photo-preview-status";preview.append(msg,photoThumb({photoUrl:url,cat:$("place-form").elements.cat.value},true));
+ const msg=el("p","사진 불러오는 중…","muted");preview.append(msg,photoThumb({photoUrl:url,cat:$("place-form").elements.cat.value},true,msg));
 }
 function renderPlaces(){
  const stops=current().stops;
@@ -170,7 +169,7 @@ $("place-search").onclick=()=>{
 function locationInputChanged(){selectedPlaceId="";const form=$("place-form");form.elements.lat.value="";form.elements.lon.value="";resetSearch()}
 $("place-form").elements.q.oninput=locationInputChanged;
 // Translating or renaming a label does not move an already-linked location.
-for(const key of ["name","nameJa"])$("place-form").elements[key].oninput=resetSearch;
+for(const key of ["name","nameJa"])$("place-form").elements[key].oninput=()=>{const old=state.places[editingPlaceId];if(!old||selectedPlaceId!==old.placeId)selectedPlaceId="";resetSearch();if(selectedPlaceId||($("place-form").elements.lat.value!==""&&$("place-form").elements.lon.value!==""))$("place-results").textContent="기존 위치 유지 · 다른 장소로 바꾸려면 위치 검색을 하세요."};
 for(const key of ["lat","lon"])$("place-form").elements[key].oninput=()=>{selectedPlaceId="";resetSearch()};
 $("trip").oninput=e=>{state.title=str(e.target.value,100);save()};
 $("date").oninput=e=>{current().date=str(e.target.value,50);save()};$("date").onchange=()=>render();
