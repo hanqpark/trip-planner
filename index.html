@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#163d39">
 <title>Trip Planner</title>
-<link rel="stylesheet" href="./style.css?v=0.8.1">
-<script type="module" src="./auth.js?v=0.8.1"></script>
+<link rel="stylesheet" href="./style.css?v=0.8.2">
+<script type="module" src="./auth.js?v=0.8.2"></script>
 </head>
 <body>
-<header class="app-header"><div class="wrap"><strong>Trip Planner</strong><small>V0.8.1</small></div></header>
+<header class="app-header"><div class="wrap"><strong>Trip Planner</strong><small>V0.8.2</small></div></header>
 <main class="wrap">
 <section class="panel auth-panel" id="auth-panel">
 <h2>우리 둘만의 여행</h2>
@@ -31,7 +31,7 @@
 <div id="trip-editor" hidden inert>
 <div id="day-bar" class="day-bar"><nav id="days" aria-label="여행 날짜"></nav><p id="day-summary" class="muted"></p></div>
 <section id="map-pane" class="panel map-panel">
-<div class="map-heading"><h2>방문 동선</h2><button id="restore-header" class="compact-header-button" type="button" title="여행·날짜 선택 표시" aria-label="여행과 날짜 선택 표시" hidden>여행·날짜 ▾</button><details id="map-menu"><summary aria-label="지도 더보기" title="지도 더보기">⋯</summary><div class="map-menu-body"><button id="draw-routes" type="button" disabled>경로 새로고침</button><small class="muted">실제 경로를 다시 조회합니다. API 사용량에 반영됩니다.</small></div></details></div>
+<div class="map-heading"><h2>방문 동선</h2><button id="restore-header" class="compact-header-button" type="button" title="여행과 날짜 선택으로 이동" aria-label="여행과 날짜 선택으로 이동">맨 위 ↑</button><details id="map-menu"><summary aria-label="지도 더보기" title="지도 더보기">⋯</summary><div class="map-menu-body"><button id="draw-routes" type="button" disabled>경로 새로고침</button><small class="muted">실제 경로를 다시 조회합니다. API 사용량에 반영됩니다.</small></div></details></div>
 <div class="map-shell"><div id="map" aria-label="Google Maps 방문 순서"></div><div class="map-tools" role="group" aria-label="지도 제어">
 <button id="fit-map" type="button" aria-label="전체 장소 보기" title="전체 장소 보기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
 <button id="follow-map" type="button" aria-label="지도 자동 이동" aria-pressed="true" title="지도 자동 이동 ON"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></button>
