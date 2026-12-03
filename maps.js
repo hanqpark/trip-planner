@@ -11,21 +11,40 @@ async function reserve(sku,legacy=false){
  await usageGate(sku);
 }
 let markerHandler=null, routeHandler=null, focusedIndex=-1, follow=true, mapScope="", markerByIndex=new Map(), legOverlays=new Map(),activeNameMarker=null;
+let panTimer=null,manualMapUntil=0,mapDragging=false,panTicket=0;
+export function cancelFocusPan(){if(panTimer!==null)clearTimeout(panTimer);panTimer=null;panTicket++}
+function pauseMapFollow(ms=1200){cancelFocusPan();manualMapUntil=Date.now()+ms}
+function queueFocusPan(index){
+ cancelFocusPan();
+ if(!follow||!visible()||mapDragging||Date.now()<manualMapUntil||!map||!currentPoints[index]?.pos)return;
+ const ticket=panTicket,token=epoch,uid=currentPoints[index].stopUid;
+ panTimer=setTimeout(()=>{panTimer=null;if(ticket!==panTicket||token!==epoch||!visible()||!canCall()||!follow||mapDragging||Date.now()<manualMapUntil||focusedIndex!==index||currentPoints[index]?.stopUid!==uid)return;const pos=currentPoints[index]?.pos;if(!pos)return;const center=map.getCenter?.();const lat=typeof center?.lat==="function"?center.lat():center?.lat,lng=typeof center?.lng==="function"?center.lng():center?.lng;if(Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat-pos.lat)<.000001&&Math.abs(lng-pos.lng)<.000001)return;map.panTo(pos)},200);
+}
+function wireMapGestures(){
+ map.addListener("dragstart",()=>{mapDragging=true;pauseMapFollow()});
+ map.addListener("dragend",()=>{mapDragging=false;pauseMapFollow()});
+ const surface=$("map");
+ surface.addEventListener("pointerdown",()=>pauseMapFollow(),{passive:true,capture:true});
+ surface.addEventListener("pointerup",()=>pauseMapFollow(),{passive:true,capture:true});
+ surface.addEventListener("pointercancel",()=>pauseMapFollow(),{passive:true,capture:true});
+ surface.addEventListener("wheel",()=>pauseMapFollow(),{passive:true,capture:true});
+ surface.addEventListener("keydown",e=>{if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","+","-","="].includes(e.key))pauseMapFollow()},true);
+}
 export function setRouteHandler(fn){routeHandler=fn}
 function notifyRoutes(){routeHandler?.(currentPoints.map((p,i)=>({uid:p.stopUid,route:i&&currentPoints[i-1].pos&&p.pos?(samePoint({a:currentPoints[i-1],b:p})?{ok:true,mode:p.mode,duration:0,distance:0,groups:[],transfers:null}:routeResult.get(legKey({a:currentPoints[i-1],b:p}))?.summary||null):null})),mapScope,currentPoints.map(p=>[p.stopUid,p.id,p.lat,p.lon,p.placeId,p.mode,p.departureAt||""]))}
-export function setFollow(value){follow=!!value}
-export function fitMap(){if(map&&visible()&&window.google?.maps)fitCurrent(window.google.maps)}
+export function setFollow(value){follow=!!value;cancelFocusPan();if(follow){manualMapUntil=0;queueFocusPan(focusedIndex)}}
+export function fitMap(){cancelFocusPan();if(map&&visible()&&window.google?.maps)fitCurrent(window.google.maps)}
 // Layout-only resize: no drawMap, no place lookups, no route scheduler.
 export function resizeMap(){const gm=window.google?.maps;if(!map||!gm||!visible())return;gm.event?.trigger(map,"resize")}
 function pinIcon(gm,active,done){return {path:gm.SymbolPath.CIRCLE,scale:active?16:11,fillColor:done?"#87958d":active?"#205b49":"#527e6d",fillOpacity:1,strokeColor:"#fff",strokeWeight:2,labelOrigin:new gm.Point(0,0)}}
 export function focusMap(index,pan=true){
- focusedIndex=index;
+ const changed=focusedIndex!==index;if(changed)cancelFocusPan();focusedIndex=index;
  const gm=window.google?.maps;if(!map||!gm||!visible())return;
  for(const [i,m] of markerByIndex){const p=currentPoints[i];m.setTitle(p.name);m.setIcon(pinIcon(gm,i===index,p.done));m.setLabel({text:String(i+1),color:"#fff",fontSize:i===index?"15px":"11px",fontWeight:"700"});m.setZIndex(i===index?1000:10)}
  const p=currentPoints[index];$("map-focus").textContent=p?(index+1)+" / "+currentPoints.length+" · "+p.name:"";
  if(p?.pos){if(!activeNameMarker)activeNameMarker=new gm.Marker({map,clickable:false,zIndex:1100,icon:{path:gm.SymbolPath.CIRCLE,scale:0,strokeOpacity:0,labelOrigin:new gm.Point(0,25)}});activeNameMarker.setPosition(p.pos);activeNameMarker.setLabel({text:String(p.name).slice(0,45),color:"#163d39",fontSize:"12px",fontWeight:"700",className:"route-map-label"});activeNameMarker.setVisible(true)}else activeNameMarker?.setVisible(false);
- if(p?.pos&&pan&&follow){const bounds=map.getBounds();if(!bounds||!bounds.contains(p.pos))map.panTo(p.pos)}
- for(const [i,items] of legOverlays){const active=i===index||index===0&&i===1;for(const item of items){if(item.kind==="line"){const style=routeLineStyle(item.color,item.pattern,active);item.obj.setOptions(style.main);item.casing.setOptions(style.casing);item.edge.setOptions(style.edge)}else item.obj.setVisible(active||item.always)}}
+ if(p?.pos&&pan&&changed)queueFocusPan(index)
+ for(const [i,items] of legOverlays){const active=index>0&&i===index;for(const item of items){if(item.kind==="line"){const style=routeLineStyle(item.color,item.pattern,active);item.obj.setOptions(style.main);item.casing.setOptions(style.casing);item.edge.setOptions(style.edge)}else item.obj.setVisible(active)}}
 }
 function scheduleAuto(){if(usageMode==="ready"&&visible()&&!routeBusy&&!rendering)void drawRoutes(false)}
 
@@ -94,7 +113,7 @@ function clearOverlays(){
  markers=[];lines=[];routeLines=[];markerByIndex.clear();legOverlays.clear();if(activeNameMarker){activeNameMarker.setMap(null);activeNameMarker=null}info?.close();
 }
 export function clearMap(){
- resetAutoSearch();
+ resetAutoSearch();cancelFocusPan();mapDragging=false;manualMapUntil=0;
  epoch++;activeSearch++;displayedQuery="";currentPoints=[];lastSignature="";rendering=null;routeResult.clear();wantedLocations.clear();needsFit=false;
  mapScope="";focusedIndex=-1;notifyRoutes();clearOverlays();if(map){map.setCenter({lat:20,lng:0});map.setZoom(2)}
  $("place-results").replaceChildren();syncSearch();syncRoutes();status("여행을 선택하세요.")
@@ -124,7 +143,7 @@ export async function drawMap(stops,scope=""){
  if(rendering?.signature===signature){await rendering.task;if(lastSignature===signature&&visible())return drawMap(stops,scope);return}
  if(signature===lastSignature&&map){currentPoints=currentPoints.map((p,i)=>({...stops[i],pos:p.pos}));const gm=window.google?.maps;gm?.event?.trigger(map,"resize");if(needsFit&&gm)fitCurrent(gm);focusMap(focusedIndex,false);notifyRoutes();scheduleAuto();return}
  if(!getKey()){status(configStatus);return}
- const token=++epoch;
+ cancelFocusPan();const token=++epoch;
  wantedLocations=new Set(stops.filter(p=>!valid(p)&&p.placeId).map(locationKey));
  // Only reuse locations currently displayed by this map. No disk/Firestore cache.
  const displayed=new Map(currentPoints.filter(p=>p.pos&&!valid(p)&&p.placeId).map(p=>[locationKey(p),p.pos]));
@@ -135,7 +154,7 @@ export async function drawMap(stops,scope=""){
   try{
    const gm=await load();await gm.importLibrary("maps");
    if(token!==epoch||!canCall()||!visible())return;
-   if(!map){await reserve("maps",true);if(token!==epoch||!canCall()||!visible())return;map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false,fullscreenControl:false});info=new gm.InfoWindow()}
+   if(!map){await reserve("maps",true);if(token!==epoch||!canCall()||!visible())return;map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false,fullscreenControl:false});info=new gm.InfoWindow();wireMapGestures()}
    const coords=await Promise.all(stops.map(async p=>{
     if(valid(p))return {lat:p.lat,lng:p.lon};
     if(displayed.has(locationKey(p)))return displayed.get(locationKey(p));
@@ -153,7 +172,7 @@ export async function drawMap(stops,scope=""){
     marker.addListener("click",()=>{if(!visible()||!canCall())return;const p=currentPoints[i];if(!p)return;if(markerHandler){markerHandler(p.id,p.stopUid,i);return}const node=document.createElement("div");node.textContent=p.name;info.setContent(node);info.open({map,anchor:marker})});
     markers.push(marker);markerByIndex.set(i,marker);
    });
-   renderRouteOverlays(gm);fitCurrent(gm);focusMap(focusedIndex,false);notifyRoutes();
+   renderRouteOverlays(gm);fitCurrent(gm);focusMap(focusedIndex,false);if(focusedIndex>=0)queueFocusPan(focusedIndex);notifyRoutes();
    lastSignature=signature;
    status(count+" / "+stops.length+"개 장소 · 실제 경로는 현재 조회 시각 기준");
   }catch(e){if(token===epoch){lastSignature="";status("지도 오류: "+(e.message||"API 설정을 확인하세요."))}}
@@ -296,10 +315,10 @@ function lineOverlay(gm,path,color,pattern,index){
  const casing=make(style.casing),edge=make(style.edge),obj=make(style.main);
  routeLines.push(casing,edge,obj);const list=legOverlays.get(index)||[];list.push({kind:"line",obj,casing,edge,color,pattern});legOverlays.set(index,list)
 }
-function labelOverlay(gm,pos,text,color,index,small=false,always=false){
+function labelOverlay(gm,pos,text,color,index,small=false){
  if(!pos||!text)return;
- const obj=new gm.Marker({map,position:pos,clickable:false,visible:always,zIndex:200,icon:{path:gm.SymbolPath.CIRCLE,scale:small?5:0,fillColor:"#fff",fillOpacity:1,strokeColor:color,strokeWeight:2,labelOrigin:new gm.Point(0,small?-15:-13)},label:{text,color:"#163d39",fontSize:small?"11px":"12px",fontWeight:"700",className:"route-map-label"}});
- routeLines.push(obj);const list=legOverlays.get(index)||[];list.push({kind:"label",obj,always});legOverlays.set(index,list)
+ const obj=new gm.Marker({map,position:pos,clickable:false,visible:false,zIndex:200,icon:{path:gm.SymbolPath.CIRCLE,scale:small?5:0,fillColor:"#fff",fillOpacity:1,strokeColor:color,strokeWeight:2,labelOrigin:new gm.Point(0,small?-15:-13)},label:{text,color:"#163d39",fontSize:small?"11px":"12px",fontWeight:"700",className:"route-map-label"}});
+ routeLines.push(obj);const list=legOverlays.get(index)||[];list.push({kind:"label",obj});legOverlays.set(index,list)
 }
 function minutes(ms){return !Number.isFinite(ms)?"시간 미제공":ms===0?"0분":Math.max(1,Math.round(ms/60000))+"분"}
 function renderRouteOverlays(gm){
@@ -308,7 +327,7 @@ function renderRouteOverlays(gm){
   const i=leg.i+1;if(samePoint(leg))continue;
   const r=routeResult.get(legKey(leg))?.summary;
   const midpoint=path=>path[Math.floor(path.length/2)];
-  const unknown=()=>{const path=[leg.a.pos,leg.b.pos];lineOverlay(gm,path,"#737c82","unknown",i);labelOverlay(gm,{lat:(leg.a.pos.lat+leg.b.pos.lat)/2,lng:(leg.a.pos.lng+leg.b.pos.lng)/2},r?"경로 실패":"미조회","#737c82",i,false,true)};
+  const unknown=()=>{const path=[leg.a.pos,leg.b.pos];lineOverlay(gm,path,"#737c82","unknown",i);labelOverlay(gm,{lat:(leg.a.pos.lat+leg.b.pos.lat)/2,lng:(leg.a.pos.lng+leg.b.pos.lng)/2},r?"경로 실패":"미조회","#737c82",i)};
   if(!r?.ok){unknown();continue}
   const hasSteps=r.segments.length&&r.segments.every(s=>s.path);
   if(hasSteps){
@@ -324,7 +343,7 @@ function renderRouteOverlays(gm){
   }else if(r.path){lineOverlay(gm,r.path,routeType(null,r.mode)[1],r.mode==="walking"?"walk":"solid",i)}
   else{unknown();continue}
   const path=r.path||r.segments.find(s=>s.path)?.path;
-  if(path)labelOverlay(gm,midpoint(path),(r.mode==="transit"?"대중교통":r.mode==="walking"?"도보":"차량")+" "+minutes(r.duration),"#266b58",i,false,true);
+  if(path)labelOverlay(gm,midpoint(path),(r.mode==="transit"?"대중교통":r.mode==="walking"?"도보":"차량")+" "+minutes(r.duration),"#266b58",i);
  }
  focusMap(focusedIndex,false)
 }
