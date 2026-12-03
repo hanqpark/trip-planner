@@ -61,3 +61,6 @@
  #planner.map-view .stop-card .stop-meta{padding-left:0}
  #planner.map-view .stop-actions .nav-link,#planner.map-view .stop-actions button{min-height:36px}
 }
+
+#map[data-height=large]{height:clamp(300px,55vh,640px)}#map[data-height=small]{height:clamp(150px,28vh,300px)}
+@media(max-width:700px) and (min-height:480px){#planner.map-view #map[data-height=large]{height:clamp(155px,36dvh,310px)}#planner.map-view #map[data-height=small]{height:clamp(90px,19dvh,180px)}}
