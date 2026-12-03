@@ -113,7 +113,7 @@ $("edit-schedule").onclick=()=>{editing=!editing;render()};
 $("place-filter").oninput=renderPlaces;
 $("toggle-place-form").onclick=()=>{const open=$("place-form-panel").hidden;$("place-form-panel").hidden=!open;$("toggle-place-form").setAttribute("aria-expanded",String(open));$("toggle-place-form").textContent=open?"닫기":"+ 장소 등록";if(open)$("place-form").elements.name.focus()};
 
-$("place-search").onclick=()=>{const form=$("place-form"),q=form.elements.q.value.trim()||form.elements.name.value.trim();if(!q){alert("장소 이름 또는 검색어를 입력하세요.");return}selectedPlaceId="";findPlaces(q,pid=>{selectedPlaceId=pid})};
+$("place-search").onclick=()=>{const form=$("place-form"),q=form.elements.q.value.trim()||form.elements.name.value.trim();if(!q){alert("장소 이름 또는 검색어를 입력하세요.");return}findPlaces(q,pid=>{selectedPlaceId=pid})};
 $("place-form").elements.q.oninput=()=>{selectedPlaceId="";resetSearch()};
 $("place-form").elements.name.oninput=()=>{selectedPlaceId="";resetSearch()};
 $("trip").oninput=e=>{state.title=str(e.target.value,100);save()};
