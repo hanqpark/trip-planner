@@ -24,15 +24,35 @@ function normalize(raw){
  return out;
 }
 // Editor is an in-memory draft. Firestore persistence is managed by cloud.js.
-let state=blank(),active=0,onEdit=()=>{},selectedPlaceId="";
+let state=blank(),active=0,onEdit=()=>{},selectedPlaceId="",editing=false,categoryFilter="전체";
+const categories=["호텔/숙소","식당","카페","쇼핑","관광","바/이자카야","교통","기타"];
+function category(p){
+ const c=String(p.cat||"").trim().toLowerCase();
+ if(categories.includes(p.cat))return p.cat;
+ if(/호텔|숙소|hotel|accommodation|lodging/.test(c))return "호텔/숙소";
+ if(/카페|디저트|cafe|café|dessert|coffee/.test(c))return "카페";
+ if(/이자카야|술집|주점|^바$|^bar$|pub|izakaya/.test(c))return "바/이자카야";
+ if(/식당|음식|맛집|레스토랑|restaurant|food|dining/.test(c))return "식당";
+ if(/쇼핑|마트|백화점|shopping|shop|mall/.test(c))return "쇼핑";
+ if(/교통|공항|역|transport|airport|station/.test(c))return "교통";
+ if(/관광|명소|공원|일루미네이션|sight|attraction|tour|park/.test(c))return "관광";
+ return "기타";
+}
+function resetEditorView(){
+ editing=false;categoryFilter="전체";$("place-filter").value="";
+ $("place-form-panel").hidden=true;$("toggle-place-form").setAttribute("aria-expanded","false");
+ $("toggle-place-form").textContent="+ 장소 등록";
+}
+export function parseDraft(value){return normalize(value)}
+
 const current=()=>state.days[active];
 function save(){onEdit()}
 export function setEditHandler(fn){onEdit=fn}
-export function loadDraft(value){state=normalize(value);active=0;selectedPlaceId="";resetSearch();$("place-form").reset();render()}
+export function loadDraft(value,preserveDay=false){const oldDay=active;state=normalize(value);active=preserveDay?Math.min(oldDay,state.days.length-1):0;selectedPlaceId="";if(!preserveDay)resetEditorView();resetSearch();$("place-form").reset();render()}
 export function getDraft(){return normalize(state)}
 export function blankTrip(){return blank()}
 export function readLegacy(){const raw=localStorage.getItem(KEY);return raw?normalize(JSON.parse(raw)):null}
-export function clearDraft(){state=blank();active=0;selectedPlaceId="";$("place-form").reset();clearMap();render()}
+export function clearDraft(){state=blank();active=0;selectedPlaceId="";resetEditorView();$("place-form").reset();clearMap();render()}
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn,disabled=false){const b=el("button",text);b.type="button";b.disabled=disabled;b.onclick=fn;return b}
 function link(text,url){const a=el("a",text);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a}
@@ -43,7 +63,10 @@ function render(){
  $("trip").value=state.title;$("date").value=current().date;$("day-title").value=current().title;
  $("days").replaceChildren(...state.days.map((d,i)=>{const b=button(d.date||"DAY "+(i+1),()=>{active=i;render()});b.className=i===active?"active":"";return b}));
  $("delete-day").disabled=state.days.length===1;
+ $("schedule-edit").hidden=!editing;$("edit-schedule").textContent=editing?"완료":"편집";$("edit-schedule").setAttribute("aria-pressed",String(editing));
  const stops=current().stops;
+ $("day-summary").textContent=(current().title||"DAY "+(active+1))+" · "+stops.length+"곳 · "+stops.filter(s=>s.done).length+"곳 완료";
+ $("schedule-title").textContent=(current().date||"DAY "+(active+1))+" 일정";
  $("stops").replaceChildren();
  if(!stops.length)$("stops").append(el("p","보관함에서 장소를 추가하세요.","empty"));
  stops.forEach((s,i)=>{
@@ -58,22 +81,38 @@ function render(){
   const move=j=>{[stops[i],stops[j]]=[stops[j],stops[i]];save();render()};
   actions.append(button("↑",()=>move(i-1),i===0),button("↓",()=>move(i+1),i===stops.length-1),button("삭제",()=>{stops.splice(i,1);save();render()}),link("Google Maps",search(p)));
   if(i>0)actions.append(link("이전 장소 → 여기",directions([state.places[stops[i-1].pid],p],s.mode)));
-  row.append(head,fields,actions);$("stops").append(row);
+  if(editing){row.append(head,fields,actions)}else{const meta=el("div",undefined,"stop-meta");meta.append(el("span",s.time||"시간 미정"),el("span",category(p)));if(i>0)meta.append(el("span",modes[s.mode]||"도보"));head.insertBefore(meta,done);row.append(head);if(s.note)row.append(el("p",s.note,"stop-note"));const links=el("div",undefined,"stop-links");links.append(link("Google Maps",search(p)));if(i>0)links.append(link("이전 장소 → 여기",directions([state.places[stops[i-1].pid],p],s.mode)));row.append(links)}$("stops").append(row);
  });
  $("route").disabled=stops.length<2;
- $("places").replaceChildren();
- for(const p of Object.values(state.places)){
-  const row=el("div",undefined,"item"),head=el("div",undefined,"item-title"),actions=el("div",undefined,"actions");
-  head.append(el("strong",p.name),el("small",p.cat||"기타"));if(p.note)row.append(el("p",p.note,"muted"));try{const u=new URL(p.url);if(u.protocol==="https:")actions.append(link("참고 링크",u.href))}catch{}
-  actions.append(button("+ 오늘 일정",()=>{stops.push({uid:id(),pid:p.id,time:"",mode:"walking",done:false,note:""});save();render()}),link("지도 검색",search(p)),button("좌표 수정",()=>{const a=prompt("위도, 경도 (예: 35.68, 139.76)",point(p)?p.lat+", "+p.lon:"");if(a===null)return;const parts=a.split(",").map(s=>s.trim());if(parts.length!==2||parts.some(s=>!s)||!point({lat:Number(parts[0]),lon:Number(parts[1])})){alert("올바른 위도, 경도를 입력하세요.");return}p.lat=Number(parts[0]);p.lon=Number(parts[1]);save();render()}),button("삭제",()=>{if(!confirm("보관함과 모든 일정에서 이 장소를 삭제할까요?"))return;for(const d of state.days)d.stops=d.stops.filter(s=>s.pid!==p.id);delete state.places[p.id];save();render()}));
-  row.append(head,actions);$("places").append(row);
- }
- if(!Object.keys(state.places).length)$("places").append(el("p","아직 등록한 장소가 없습니다.","empty"));
+ renderPlaces();
  drawMap();
 }
-function drawMap(){drawGoogleMap(current().stops.map(s=>({...state.places[s.pid],mode:s.mode})))}
+function renderPlaces(){
+ const stops=current().stops;
+ const all=Object.values(state.places),needle=$("place-filter").value.trim().toLowerCase();
+ const counts=Object.fromEntries(categories.map(c=>[c,all.filter(p=>category(p)===c).length]));
+ $("category-filters").replaceChildren(...["전체",...categories].map(c=>{const b=button(c+" "+(c==="전체"?all.length:counts[c]),()=>{categoryFilter=c;renderPlaces()});b.className=categoryFilter===c?"active":"";b.setAttribute("aria-pressed",String(categoryFilter===c));return b}));
+ const visible=all.filter(p=>(categoryFilter==="전체"||category(p)===categoryFilter)&&(!needle||[p.name,p.note,p.q,p.cat].some(v=>String(v||"").toLowerCase().includes(needle)))).sort((a,b)=>categories.indexOf(category(a))-categories.indexOf(category(b)));
+ $("place-count").textContent=visible.length+" / "+all.length+"개 장소 · 추가 대상: "+(current().date||"DAY "+(active+1));
+ $("places").replaceChildren();let lastCategory="";
+ for(const p of visible){
+  if(lastCategory!==category(p)){lastCategory=category(p);$("places").append(el("h3",lastCategory,"category-heading"))}
+
+  const row=el("div",undefined,"item"),head=el("div",undefined,"item-title"),actions=el("div",undefined,"actions");
+  head.append(el("strong",p.name),el("small",category(p),"category-tag"));if(p.note)row.append(el("p",p.note,"muted"));try{const u=new URL(p.url);if(u.protocol==="https:")actions.append(link("참고 링크",u.href))}catch{}
+  actions.append(button("+ 선택 날짜 일정",()=>{stops.push({uid:id(),pid:p.id,time:"",mode:"walking",done:false,note:""});save();render()}),link("지도 검색",search(p)),button("좌표 수정",()=>{const a=prompt("위도, 경도 (예: 35.68, 139.76)",point(p)?p.lat+", "+p.lon:"");if(a===null)return;const parts=a.split(",").map(s=>s.trim());if(parts.length!==2||parts.some(s=>!s)||!point({lat:Number(parts[0]),lon:Number(parts[1])})){alert("올바른 위도, 경도를 입력하세요.");return}p.lat=Number(parts[0]);p.lon=Number(parts[1]);save();render()}),button("삭제",()=>{if(!confirm("보관함과 모든 일정에서 이 장소를 삭제할까요?"))return;for(const d of state.days)d.stops=d.stops.filter(s=>s.pid!==p.id);delete state.places[p.id];save();render()}));
+  const cat=el("select");cat.setAttribute("aria-label",p.name+" 카테고리 변경");for(const c of categories){const opt=el("option",c);opt.value=c;cat.append(opt)}cat.value=category(p);cat.onchange=()=>{p.cat=cat.value;save();render()};const label=el("label","카테고리");label.append(cat);row.prepend(head);row.append(label,actions);$("places").append(row);
+ }
+ if(!visible.length)$("places").append(el("p",all.length?"조건에 맞는 장소가 없습니다.":"아직 등록한 장소가 없습니다.","empty"));
+
+}
+function drawMap(){if($("map-pane").hidden)return;drawGoogleMap(current().stops.map(s=>({...state.places[s.pid],mode:s.mode})))}
 export function refreshMap(){drawMap()}
 $("draw-routes").onclick=drawRoutes;
+$("edit-schedule").onclick=()=>{editing=!editing;render()};
+$("place-filter").oninput=renderPlaces;
+$("toggle-place-form").onclick=()=>{const open=$("place-form-panel").hidden;$("place-form-panel").hidden=!open;$("toggle-place-form").setAttribute("aria-expanded",String(open));$("toggle-place-form").textContent=open?"닫기":"+ 장소 등록";if(open)$("place-form").elements.name.focus()};
+
 $("place-search").onclick=()=>{const form=$("place-form"),q=form.elements.q.value.trim()||form.elements.name.value.trim();if(!q){alert("장소 이름 또는 검색어를 입력하세요.");return}selectedPlaceId="";findPlaces(q,pid=>{selectedPlaceId=pid})};
 $("place-form").elements.q.oninput=()=>{selectedPlaceId="";resetSearch()};
 $("place-form").elements.name.oninput=()=>{selectedPlaceId="";resetSearch()};
@@ -82,7 +121,7 @@ $("date").oninput=e=>{current().date=str(e.target.value,50);save()};$("date").on
 $("day-title").oninput=e=>{current().title=str(e.target.value,100);save()};
 $("add-day").onclick=()=>{state.days.push(day());active=state.days.length-1;save();render()};
 $("delete-day").onclick=()=>{if(state.days.length>1&&confirm("이 날짜의 일정을 삭제할까요?")){state.days.splice(active,1);active=Math.max(0,active-1);save();render()}};
-$("place-form").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=str(f.get("name"),160).trim();if(!name)return;const lat=f.get("lat"),lon=f.get("lon"),p={id:id(),name,q:str(f.get("q")||name,2000),cat:str(f.get("cat"),40),placeId:selectedPlaceId,lat:lat===""?null:Number(lat),lon:lon===""?null:Number(lon)};if((p.lat!==null||p.lon!==null)&&!point(p)){alert("좌표는 위도와 경도를 함께 입력하세요.");return}state.places[p.id]=p;selectedPlaceId="";resetSearch();e.target.reset();save();render()};
+$("place-form").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=str(f.get("name"),160).trim();if(!name)return;const lat=f.get("lat"),lon=f.get("lon"),p={id:id(),name,q:str(f.get("q")||name,2000),cat:str(f.get("cat"),40),placeId:selectedPlaceId,lat:lat===""?null:Number(lat),lon:lon===""?null:Number(lon)};if((p.lat!==null||p.lon!==null)&&!point(p)){alert("좌표는 위도와 경도를 함께 입력하세요.");return}state.places[p.id]=p;selectedPlaceId="";categoryFilter=category(p);$("place-filter").value="";resetSearch();e.target.reset();$("place-form-panel").hidden=true;$("toggle-place-form").setAttribute("aria-expanded","false");$("toggle-place-form").textContent="+ 장소 등록";save();render()};
 $("route").onclick=()=>{const s=current().stops;if(s.length<2)return;const mode=s[1].mode;if(s.length>5||s.slice(1).some(x=>x.mode!==mode)||(mode==="transit"&&s.length>2)){alert("혼합 교통수단 또는 여러 경유지가 있는 일정입니다. 각 장소의 ‘이전 장소 → 여기’ 링크를 사용하세요.");return}window.open(directions(s.map(x=>state.places[x.pid]),mode),"_blank","noopener,noreferrer")};
 $("export").onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="trip-planner-backup.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $("import").onclick=()=>$("file").click();
