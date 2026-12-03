@@ -108,7 +108,7 @@ function renderPlaces(){
 
   const row=el("div",undefined,"item"),head=el("div",undefined,"item-title"),actions=el("div",undefined,"actions");
   head.append(el("strong",p.name),el("small",category(p),"category-tag"));if(p.region&&!/^https?:/i.test(p.region))row.append(el("p",p.region,"muted"));if(!p.placeId&&!point(p))row.append(el("p","지도 위치 미연결","muted"));if(p.note)row.append(el("p",p.note,"muted"));try{const u=new URL(p.url);if(u.protocol==="https:")actions.append(link("참고 링크",u.href))}catch{}
-  actions.append(button("+ 선택 날짜 일정",()=>{stops.push({uid:id(),pid:p.id,time:"",mode:"walking",done:false,note:""});save();render()}),link("지도 검색",search(p)),button("장소 수정",()=>openPlaceForm(p)),button("삭제",()=>{if(!confirm("보관함과 모든 일정에서 이 장소를 삭제할까요?"))return;for(const d of state.days)d.stops=d.stops.filter(s=>s.pid!==p.id);delete state.places[p.id];save();render()}));
+  actions.append(button("+ 선택 날짜 일정",()=>{stops.push({uid:id(),pid:p.id,time:"",mode:"walking",done:false,note:""});save();render()}),link("지도 검색",search(p)),button("장소 수정",()=>openPlaceForm(p)),button("삭제",()=>{if(!confirm("보관함과 모든 일정에서 이 장소를 삭제할까요?"))return;if(editingPlaceId===p.id)closePlaceForm();for(const d of state.days)d.stops=d.stops.filter(s=>s.pid!==p.id);delete state.places[p.id];save();render()}));
   const cat=el("select");cat.setAttribute("aria-label",p.name+" 카테고리 변경");for(const c of categories){const opt=el("option",c);opt.value=c;cat.append(opt)}cat.value=category(p);cat.onchange=()=>{p.cat=cat.value;save();render()};const label=el("label","카테고리");label.append(cat);row.prepend(head);row.append(label,actions);$("places").append(row);
  }
  if(!visible.length)$("places").append(el("p",all.length?"조건에 맞는 장소가 없습니다.":"아직 등록한 장소가 없습니다.","empty"));
@@ -128,6 +128,7 @@ $("place-search").onclick=()=>{
 function locationInputChanged(){selectedPlaceId="";const form=$("place-form");form.elements.lat.value="";form.elements.lon.value="";resetSearch()}
 $("place-form").elements.q.oninput=locationInputChanged;
 $("place-form").elements.name.oninput=locationInputChanged;
+for(const key of ["lat","lon"])$("place-form").elements[key].oninput=()=>{selectedPlaceId="";resetSearch()};
 $("trip").oninput=e=>{state.title=str(e.target.value,100);save()};
 $("date").oninput=e=>{current().date=str(e.target.value,50);save()};$("date").onchange=()=>render();
 $("day-title").oninput=e=>{current().title=str(e.target.value,100);save()};
