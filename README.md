@@ -1,4 +1,4 @@
-# Trip Planner (v0.5.1)
+# Trip Planner (v0.5.2)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
@@ -20,6 +20,10 @@ Enable Google authentication and authorize hanqpark.github.io in Firebase Consol
 - Explicit Save uses a transaction to compare the revision before updating. Clean drafts receive remote snapshots. Dirty drafts are not overwritten; conflicts require backing up and reloading. Offline saves are not supported.
 - Existing local trips remain on the original device until the user explicitly chooses to import them. JSON backups may contain private data; never commit them.
 - Maps use Google Maps JavaScript API, numbered markers, optional user-supplied coordinates and Google Place IDs. Place Search is explicit; route calculation is explicit and limited to 20 legs per request. Google route geometry and place details are not persisted in Firestore. Transit routes use current departure time.
+
+## Place registration
+Enter a user-supplied name and optional area/address. Search combines both terms and requests only `id` from Text Search (Essentials IDs Only, no-charge SKU). At most five unique candidates are shown; the first candidate's address is retrieved automatically via Place Details Essentials (`formattedAddress`), and other candidate addresses are fetched only on explicit inspection. Confirm the exact listing via the Google Maps link if addresses alone are ambiguous. Select a candidate, then save; only the user-entered name/area and Place ID are saved, not the returned address or coordinates. Location lookup for displaying pins uses `location` (Place Details Essentials). The form also permits explicitly confirmed unlinked registration and optional manual coordinates under Advanced settings.
+Existing places can be edited by name, area or location while keeping their itinerary references and notes. Changing name/area invalidates the old location; changing coordinates clears the old Place ID. Legacy backups without an area field remain supported. No Geocoding API or Text Search Pro fields are required. See [Google's Place Class Data Fields](https://developers.google.com/maps/documentation/javascript/place-class-data-fields) and [Text Search](https://developers.google.com/maps/documentation/javascript/place-search) for SKU definitions. Actual billing depends on the project and Google's pricing.
 
 ## Maps request optimization
 - User-provided/imported coordinates take precedence over Place Details requests. Missing coordinates are fetched only when needed by the visible map, with duplicate Place IDs sharing in-flight requests. Reuse locations already displayed during a redraw; no persistent Google location cache.
