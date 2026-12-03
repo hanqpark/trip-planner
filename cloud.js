@@ -1,16 +1,62 @@
 import { getFirestore, collection, doc, onSnapshot, runTransaction, serverTimestamp, getDocFromServer } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap, parseDraft } from "./editor.js";
-import { setMapsConfig, clearMapsConfig } from "./maps.js";
+import { setMapsConfig, clearMapsConfig, setUsageGate } from "./maps.js";
 
 const $=id=>document.getElementById(id);
 const payload=draft=>{const value=JSON.stringify(draft);if(new TextEncoder().encode(value).length>700000)throw Error("여행 데이터가 너무 큽니다. JSON으로 백업하고 분리해 주세요.");return value};
 const message=e=>e?.code==="permission-denied"?"접근 권한이 없습니다. Firestore 규칙과 UID를 확인하세요.":e?.message||"요청 실패";
+const USAGE_SKUS={uiKit:{name:"Places UI Kit Query",free:10000,limit:9000},pro:{name:"Place Details Pro",free:5000,limit:4500},essentials:{name:"Place Details Essentials",free:10000,limit:9000},maps:{name:"Dynamic Maps",free:10000,limit:9000},routes:{name:"Compute Routes (보수적 합산)",free:5000,limit:4500}};
+function usageMonth(now=new Date()){const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit"}).formatToParts(now);return parts.find(p=>p.type==="year").value+"-"+parts.find(p=>p.type==="month").value}
+function usageCounts(data={}){return Object.fromEntries(Object.keys(USAGE_SKUS).map(k=>[k,Number.isSafeInteger(data[k])&&data[k]>=0?data[k]:0]))}
 export function connect(app, user, report){
  const db=getFirestore(app), trips=collection(db,"trips");
  let records=new Map(),selected=null,rev=0,dirty=false,busy=false,online=false,closed=false,unsub=()=>{};
  const status=$("status"), list=$("trip-list");
  let mapsRequested=false, mapsLoading=false, view="more";
  const tabs=["map","schedule","places","more"];
+ let usageMode="pending",usageUnsub=()=>{},usageGeneration=0,usagePeriod="",usageData=usageCounts(),usageLoading=false;
+ function renderUsage(note=""){
+  const ready=usageMode==="ready";
+  $("usage-status").textContent=note|| (ready?usagePeriod+" · 앱 요청 예약 건수 (두 계정 합산)":"사용량 연결 대기");
+  $("search-usage").textContent=ready?usageData.uiKit.toLocaleString("ko-KR")+" / 10,000회 (앱 집계)":"집계 미연결";
+  $("usage-list").replaceChildren();
+  for(const [key,sku] of Object.entries(USAGE_SKUS)){
+   const row=document.createElement("div");row.className="usage-row";const label=document.createElement("span");label.textContent=sku.name;
+   const count=document.createElement("strong");count.textContent=ready?usageData[key].toLocaleString("ko-KR")+" / "+sku.free.toLocaleString("ko-KR")+"회":"—";
+   row.append(label,count);
+   if(ready){const bar=document.createElement("progress");bar.max=sku.free;bar.value=Math.min(sku.free,usageData[key]);row.append(bar);const n=document.createElement("small");n.textContent="앱 제한 "+sku.limit.toLocaleString("ko-KR")+"회"+(usageData[key]>=sku.limit?" · 호출 중지":usageData[key]>=sku.free*.8?" · 80% 이상":usageData[key]>=sku.free*.7?" · 70% 이상":"");row.append(n)}
+   $("usage-list").append(row);
+  }
+ }
+ async function reserveUsage(key){
+  if(!valid()||!online||usageMode!=="ready"||!USAGE_SKUS[key])throw Error("사용량 집계 연결이 필요합니다.");
+  const month=usageMonth(),ref=doc(db,"mapUsage",month),sku=USAGE_SKUS[key];
+  const next=await runTransaction(db,async tx=>{
+   if(!valid()||!online)throw Error("오프라인 또는 세션 종료");
+   const snap=await tx.get(ref),counts=usageCounts(snap.exists()?snap.data():{});
+   if(counts[key]>=sku.limit)throw Error(sku.name+" 월간 앱 제한 도달");
+   counts[key]++;tx.set(ref,counts);return counts;
+  });
+  if(!valid())throw Error("세션 종료");
+  if(usagePeriod!==month){void refreshUsage();}else{for(const k of Object.keys(next))usageData[k]=Math.max(usageData[k],next[k]);renderUsage()}
+ }
+ async function refreshUsage(){
+  if(!valid()||!online||usageLoading)return;
+  usageLoading=true;const token=++usageGeneration,month=usageMonth(),ref=doc(db,"mapUsage",month);usageUnsub();usageUnsub=()=>{};
+  $("usage-refresh").disabled=true;
+  try{
+   const snap=await getDocFromServer(ref);if(!valid()||token!==usageGeneration)return;
+   usagePeriod=month;usageData=usageCounts(snap.exists()?snap.data():{});usageMode="ready";setUsageGate(reserveUsage,"ready");renderUsage();
+   usageUnsub=onSnapshot(ref,{includeMetadataChanges:true},s=>{if(!valid()||token!==usageGeneration||s.metadata.fromCache||s.metadata.hasPendingWrites)return;const next=usageCounts(s.exists()?s.data():{});for(const k of Object.keys(next))usageData[k]=Math.max(usageData[k],next[k]);renderUsage()},error=>{if(valid()&&token===usageGeneration){usageMode="blocked";setUsageGate(null,"blocked");renderUsage("집계 연결 실패 · 다시 확인하세요.")}});
+  }catch(error){
+   if(!valid()||token!==usageGeneration)return;
+   // Preserve v0.6 functionality until the owner publishes the new rules. New paid features stay blocked.
+   usageMode=error.code==="permission-denied"&&usageMode==="pending"?"legacy":usageMode==="legacy"&&error.code==="permission-denied"?"legacy":"blocked";
+   setUsageGate(null,usageMode);renderUsage(usageMode==="legacy"?"Firestore mapUsage 규칙 미설정 · 기존 지도 기능은 집계 없이 동작 · 신규 자동 검색 중지":"사용량 확인 실패 · 유료 요청 중지");
+  }finally{if(valid()&&token===usageGeneration){usageLoading=false;$("usage-refresh").disabled=false}}
+ }
+ setUsageGate(null,"pending");renderUsage();$("usage-refresh").onclick=refreshUsage;
+
  function applyView(){
   if(!selected)view="more";
   $("day-bar").hidden=view==="more";
@@ -59,6 +105,7 @@ export function connect(app, user, report){
  function valid(){return !closed}
  function text(s){status.textContent=s}
  function syncControls(){
+  $("usage-refresh").disabled=busy||!online||usageLoading;
   $("trip-editor").hidden=!selected;
   $("trip-editor").inert=busy;
   $("manage-pane").inert=busy;
@@ -141,7 +188,7 @@ export function connect(app, user, report){
   online=true;records=new Map(snap.docs.map(d=>[d.id,d.data()]));
   $("planner").hidden=false;$("planner").inert=false;authorizedUI();report("접근 권한 확인 완료 · 공유 여행 연결됨");
   showList();
-  if(!mapsRequested)void loadMapsConfig();
+  if(!mapsRequested){mapsRequested=true;void (async()=>{await refreshUsage();if(valid())await loadMapsConfig()})()}
   if(!busy&&!dirty&&selected){try{const rec=records.get(selected);if(!rec)openTrip(null);else if(rec.rev!==rev)openTrip(selected)}catch(e){text(message(e));return}}
   if(!busy)updateStatus();syncControls();
  },error=>{
@@ -150,7 +197,7 @@ export function connect(app, user, report){
   report(message(error));text(message(error));syncControls();
  });
  function stop(){
-  closed=true;unsub();window.removeEventListener("beforeunload",beforeUnload);restoreAuthUI();
+  closed=true;unsub();usageGeneration++;usageUnsub();setUsageGate(null,"pending");$("usage-refresh").onclick=null;window.removeEventListener("beforeunload",beforeUnload);restoreAuthUI();
   $("planner").hidden=true;$("planner").inert=true;$("trip-editor").hidden=true;
   selected=null;dirty=false;records.clear();showList();clearDraft();clearMapsConfig();setEditHandler(()=>{});$("maps-key").onclick=null;
   $("new-trip-file").value="";text("");view="more";applyView();
