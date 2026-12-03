@@ -1,5 +1,6 @@
-import { getFirestore, collection, doc, onSnapshot, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler } from "./editor.js";
+import { getFirestore, collection, doc, onSnapshot, runTransaction, serverTimestamp, getDocFromServer } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { blankTrip, readLegacy, loadDraft, getDraft, clearDraft, setEditHandler, refreshMap } from "./editor.js";
+import { setMapsConfig, clearMapsConfig } from "./maps.js";
 
 const $=id=>document.getElementById(id);
 const payload=draft=>{const value=JSON.stringify(draft);if(new TextEncoder().encode(value).length>700000)throw Error("여행 데이터가 너무 큽니다. JSON으로 백업하고 분리해 주세요.");return value};
@@ -8,12 +9,32 @@ export function connect(app, user, report){
  const db=getFirestore(app), trips=collection(db,"trips");
  let records=new Map(),selected=null,rev=0,dirty=false,busy=false,online=false,closed=false,unsub=()=>{};
  const status=$("status"), list=$("trip-list");
+ let mapsRequested=false, mapsLoading=false;
+ clearMapsConfig();
+ async function loadMapsConfig(){
+  if(!valid()||!online||mapsLoading)return;
+  mapsRequested=true;mapsLoading=true;
+  $("maps-key").disabled=true;
+  setMapsConfig(null,"Firestore에서 지도 설정을 확인하는 중…");
+  try{
+   const snap=await getDocFromServer(doc(db,"config","maps"));
+   if(!valid())return;
+   if(!snap.exists()){setMapsConfig(null,"Firestore에 config/maps 문서가 없습니다.");return}
+   setMapsConfig(snap.data().browserApiKey);
+   if(selected)refreshMap();
+  }catch(error){
+   if(!valid())return;
+   setMapsConfig(null,error?.code==="permission-denied"?"지도 설정 접근 거부 · config/maps의 get 규칙과 UID를 확인하세요.":"지도 설정을 읽지 못했습니다. 네트워크 연결 후 다시 시도하세요.");
+  }finally{if(valid()){mapsLoading=false;$("maps-key").disabled=!online}}
+ }
+ $("maps-key").onclick=loadMapsConfig;
  function valid(){return !closed}
  function text(s){status.textContent=s}
  function syncControls(){
   $("trip-editor").hidden=!selected;
   $("trip-editor").inert=busy;
   list.disabled=busy;
+  $("maps-key").disabled=busy||!online||mapsLoading;
   for(const id of ["new-trip","import-legacy","import-trip"])$(id).disabled=busy||!online;
   $("save-trip").disabled=busy||!online||!selected||!dirty;
   $("reload-trip").disabled=busy||!selected||!online;
@@ -90,6 +111,7 @@ export function connect(app, user, report){
   online=true;records=new Map(snap.docs.map(d=>[d.id,d.data()]));
   $("planner").hidden=false;$("planner").inert=false;report("접근 권한 확인 완료 · 공유 여행 연결됨");
   showList();
+  if(!mapsRequested)void loadMapsConfig();
   if(!busy&&!dirty&&selected){try{const rec=records.get(selected);if(!rec)openTrip(null);else if(rec.rev!==rev)openTrip(selected)}catch(e){text(message(e));return}}
   if(!busy)updateStatus();syncControls();
  },error=>{
@@ -100,7 +122,7 @@ export function connect(app, user, report){
  function stop(){
   closed=true;unsub();window.removeEventListener("beforeunload",beforeUnload);
   $("planner").hidden=true;$("planner").inert=true;$("trip-editor").hidden=true;
-  selected=null;dirty=false;records.clear();showList();clearDraft();setEditHandler(()=>{});
+  selected=null;dirty=false;records.clear();showList();clearDraft();clearMapsConfig();setEditHandler(()=>{});$("maps-key").onclick=null;
   $("new-trip-file").value="";text("");
  }
  syncControls();
