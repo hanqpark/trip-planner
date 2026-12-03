@@ -135,7 +135,7 @@ export async function drawMap(stops,scope=""){
   try{
    const gm=await load();await gm.importLibrary("maps");
    if(token!==epoch||!canCall()||!visible())return;
-   if(!map){await reserve("maps",true);if(token!==epoch||!canCall()||!visible())return;map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false});info=new gm.InfoWindow()}
+   if(!map){await reserve("maps",true);if(token!==epoch||!canCall()||!visible())return;map=new gm.Map($("map"),{center:{lat:20,lng:0},zoom:2,streetViewControl:false,mapTypeControl:false,fullscreenControl:false});info=new gm.InfoWindow()}
    const coords=await Promise.all(stops.map(async p=>{
     if(valid(p))return {lat:p.lat,lng:p.lon};
     if(displayed.has(locationKey(p)))return displayed.get(locationKey(p));
