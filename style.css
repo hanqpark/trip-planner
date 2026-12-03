@@ -64,3 +64,5 @@
 
 #map[data-height=large]{height:clamp(300px,55vh,640px)}#map[data-height=small]{height:clamp(150px,28vh,300px)}
 @media(max-width:700px) and (min-height:480px){#planner.map-view #map[data-height=large]{height:clamp(155px,36dvh,310px)}#planner.map-view #map[data-height=small]{height:clamp(90px,19dvh,180px)}}
+
+.drag-handle{touch-action:none;cursor:grab}.dragging-stop{opacity:.55}.drop-target{border-color:#266b58;box-shadow:inset 0 -3px #266b58}.route-warning{display:block;color:#855d27;font-size:11px;margin-top:4px}
