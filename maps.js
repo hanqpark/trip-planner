@@ -228,7 +228,7 @@ function searchDeadline(promise,ms=12000){let timer;return Promise.race([promise
 export async function findPlaces(query, onChoose, options={}){
  const normalized=query.trim(),results=options.results||$("place-results");
  if(!normalized||searchBusy||!canCall()||!options.results&&displayedQuery===normalized)return;
- const token=++activeSearch, validSearch=()=>token===activeSearch&&canCall()&&(!options.valid||options.valid());
+ const token=++activeSearch, presentSearch=()=>token===activeSearch&&(!options.present||options.present()), validSearch=()=>presentSearch()&&canCall()&&(!options.valid||options.valid());
  displayedQuery="";searchBusy=true;syncSearch();results.replaceChildren();
  results.textContent="후보 장소 검색 중…";
  try{
@@ -268,7 +268,7 @@ export async function findPlaces(query, onChoose, options={}){
   }
   // At most one automatic Details request; other candidates are explicitly inspected.
   if(!options.results||usageMode==="ready")await candidates[0]();
- }catch(e){if(validSearch()){displayedQuery="";results.textContent="검색 실패: "+(e.message||"API 설정을 확인하세요.");options.onError?.(results)}}
+ }catch(e){if(presentSearch()){displayedQuery="";results.textContent="검색 실패: "+(e.message||"API 설정을 확인하세요.");options.onError?.(results)}}
  finally{searchBusy=false;syncSearch()}
 }
 export function resetAutoSearch(){autoEpoch++;if(autoTimer!==null)clearTimeout(autoTimer);autoTimer=null;autoQuery="";detailId="";$("auto-results").replaceChildren();$("google-detail").replaceChildren();$("google-names").replaceChildren();syncSearch()}
@@ -284,19 +284,21 @@ export async function searchUIKit(query,onChoose){
  const q=query.trim(),results=$("auto-results");
  if(!q||autoBusy||searchBusy)return;
  resetAutoSearch();resetSearch();const token=autoEpoch;
- if(!canCall()){results.textContent=configStatus||"지도 설정 또는 인증을 확인하세요.";return}
- const live=()=>sheetActive(token);
+ if(!canCall()){results.textContent=authFailed?"Google Maps 인증 실패 · API 키 및 결제 설정 확인":configStatus||"지도 설정 또는 인증을 확인하세요.";return}
+ const present=()=>token===autoEpoch&&$("place-form-panel").open&&!$("trip-editor").hidden&&!$("planner").hidden;
+ const live=()=>present()&&canCall();
  const fallback=()=>{
   if(!live()||searchBusy)return;
   if(autoTimer!==null)clearTimeout(autoTimer);autoTimer=null;autoEpoch++;autoQuery="";
   const fallbackToken=autoEpoch;
-  const valid=()=>sheetActive(fallbackToken);
-  void findPlaces(q,pid=>onChoose(pid,q),{results,valid,onError:node=>fallbackAction(node,"다시 검색",()=>void searchUIKit(q,onChoose))});
+  const present=()=>fallbackToken===autoEpoch&&$("place-form-panel").open&&!$("trip-editor").hidden&&!$("planner").hidden;
+  const valid=()=>present()&&canCall();
+  void findPlaces(q,pid=>onChoose(pid,q),{results,valid,present,onError:node=>fallbackAction(node,"다시 검색",()=>void searchUIKit(q,onChoose))});
  };
  if(usageMode!=="ready"){fallback();return}
- autoBusy=true;syncSearch();results.textContent="Google 장소 검색 중…";
+ autoBusy=true;syncSearch();results.textContent="Google 장소 검색 중…";fallbackAction(results,"일반 장소 검색",fallback);
  const fail=message=>{
-  if(!live())return;
+  if(!present())return;
   if(autoTimer!==null)clearTimeout(autoTimer);autoTimer=null;autoQuery="";autoBusy=false;syncSearch();
   results.textContent=message+" · 일반 검색을 사용할 수 있습니다.";
   fallbackAction(results,"일반 장소 검색",fallback);
@@ -324,7 +326,7 @@ export async function searchUIKit(query,onChoose){
   autoQuery=q;results.replaceChildren(hint,list);fallbackAction(results,"일반 장소 검색",fallback);
   autoTimer=setTimeout(()=>{if(live()&&results.contains(list))fail("Google UI Kit 응답 시간 초과")},12000);
   request.textQuery=q;
- }catch(e){if(live())fail(e.message||"검색 실패")}
+ }catch(e){if(present())fail(e.message||"검색 실패")}
  finally{autoBusy=false;syncSearch()}
 }
 let detailBusy=false,detailId="";
