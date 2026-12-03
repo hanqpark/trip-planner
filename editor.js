@@ -1,4 +1,4 @@
-import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow } from "./maps.js?v=0.8";
+import { drawMap as drawGoogleMap, clearMap, findPlaces, resetSearch, drawRoutes, setMarkerHandler, searchUIKit, showGoogleDetails, resetAutoSearch, setRouteHandler, focusMap, fitMap, setFollow, resizeMap } from "./maps.js?v=0.8.1";
 const $=id=>document.getElementById(id);
 const KEY="trip-planner-v1";
 const id=()=>crypto.randomUUID();
@@ -52,6 +52,7 @@ function closePlaceForm(){
  editingPlaceId="";editingStop=null;selectedPlaceId="";resetAutoSearch();$("show-google-detail").hidden=true;$("copy-place-link").hidden=true;$("place-form").reset();$("manual-coordinates").open=false;$("stop-fields").hidden=true;$("photo-preview").replaceChildren();resetSearch();$("place-submit").textContent="장소 등록";
 }
 function resetEditorView(){
+ resetCompactHeader(true);
  editing=false;categoryFilter="전체";focused=-1;collapseDone=false;routeInfo.clear();activeScope="";lastRouteSignature="";$("place-filter").value="";
  closePlaceForm();
 }
@@ -68,8 +69,16 @@ export function clearDraft(){state=blank();active=0;selectedPlaceId="";resetEdit
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function button(text,fn,disabled=false){const b=el("button",text);b.type="button";b.disabled=disabled;b.onclick=fn;return b}
 function link(text,url){const a=el("a",text);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a}
-function search(p){if(p.placeId)return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:p.nameJa||p.name,query_place_id:p.placeId});const q=p.q||p.name;try{const u=new URL(q);if(u.protocol==="https:"&&(u.hostname==="maps.app.goo.gl"||u.hostname==="maps.google.com"||((u.hostname==="www.google.com"||u.hostname==="google.com")&&u.pathname.startsWith("/maps"))))return u.href}catch{}return "https://www.google.com/maps/search/?"+new URLSearchParams({api:"1",query:query(p)})}
-function query(p){return p.placeId?(p.nameJa||p.name):point(p)?p.lat+","+p.lon:(p.nameJa?textQuery(p.nameJa,p.region||""):/^https?:/i.test(p.q)?textQuery(p.name,p.region||""):p.q||textQuery(p.name,p.region||""))}
+// Google Maps URLs should describe a named place even when imported coordinates exist.
+// Coordinates remain available to the embedded map; Place ID disambiguates the external query.
+function namedText(v){const x=String(v??"").trim();return x&&!/^https?:\/\//i.test(x)&&!/^\s*[+-]?\d+(?:\.\d+)?\s*[,，]\s*[+-]?\d+(?:\.\d+)?\s*$/.test(x)?x:""}
+function query(p){
+ const ja=namedText(p.nameJa),ko=namedText(p.name),region=namedText(p.region),saved=namedText(p.q);
+ if(ja){if(region)return textQuery(ja,region);if(saved&&saved!==ko&&saved!==ja)return textQuery(ja,saved);return ja}
+ if(ko){if(region)return textQuery(ko,region);if(saved&&saved!==ko)return textQuery(ko,saved);return ko}
+ return saved||region||(point(p)?p.lat+","+p.lon:String(p.name||""))
+}
+function search(p){const params=new URLSearchParams({api:"1",query:query(p)});if(p.placeId)params.set("query_place_id",p.placeId);return "https://www.google.com/maps/search/?"+params}
 function directions(p,mode="walking"){const params=new URLSearchParams({api:"1",destination:query(p),travelmode:Object.hasOwn(modes,mode)?mode:"walking"});if(p.placeId)params.set("destination_place_id",p.placeId);return "https://www.google.com/maps/dir/?"+params}
 function navLink(p,mode,label="길찾기"){const a=link(label,directions(p,mode));a.className="nav-link";return a}
 const categorySymbols={"호텔/숙소":"▣","식당":"♨","카페":"☕","쇼핑":"◇","관광":"◎","바/이자카야":"♧","교통":"↔","기타":"•"};
@@ -124,10 +133,31 @@ function selectStop(index,scroll=false){
  if(scroll&&!rowNodes.has(index)&&collapseDone){collapseDone=false;render()}
  focused=index;for(const [i,entry] of rowNodes)entry.row.classList.toggle("focused-stop",i===index);
  focusMap(index,true);
- if(scroll){const row=rowNodes.get(index)?.row;if(row){const panel=$("schedule-pane");if(panel.scrollHeight>panel.clientHeight+2){const offset=row.getBoundingClientRect().top-panel.getBoundingClientRect().top+panel.scrollTop;panel.scrollTo({top:offset-8,behavior:"smooth"})}else row.scrollIntoView({block:"nearest",behavior:"smooth"})}}
+ if(scroll){const row=rowNodes.get(index)?.row;if(row){const panel=$("schedule-pane");if(panel.scrollHeight>panel.clientHeight+2){const offset=row.getBoundingClientRect().top-panel.getBoundingClientRect().top+panel.scrollTop;panel.scrollTo({top:index===rowNodes.keys().next().value?0:Math.max(0,offset-8),behavior:"smooth"})}else row.scrollIntoView({block:"nearest",behavior:"smooth"})}}
+}
+// Independent schedule scrolling; hide the travel header only after leaving the top.
+// Hysteresis and an available-scroll-space check prevent a collapse/restore loop on short lists.
+const phoneMap=()=>typeof window.matchMedia==="function"&&window.matchMedia("(max-width:700px) and (min-height:480px)").matches&&!$("map-pane").hidden&&!$("planner").hidden;
+let compactHeader=false;
+function setCompactHeader(next){
+ const value=!!next&&phoneMap();
+ if(value===compactHeader)return;
+ compactHeader=value;$("planner").classList.toggle("compact-map",value);$("restore-header").hidden=!value;
+ requestAnimationFrame(()=>resizeMap());
+}
+export function resetCompactHeader(toTop=false){setCompactHeader(false);if(toTop)$("schedule-pane").scrollTop=0}
+function compactDecision(isCompact,top,maxScroll,headerHeight){
+ if(isCompact)return top>2;
+ return top>=28&&maxScroll>headerHeight+32;
+}
+function updateCompactHeader(){
+ if(!phoneMap()){setCompactHeader(false);return}
+ const panel=$("schedule-pane"),top=Math.max(0,panel.scrollTop),maxScroll=panel.scrollHeight-panel.clientHeight;
+ const headerHeight=(document.querySelector(".app-header")?.offsetHeight||0)+(document.querySelector(".trip-bar")?.offsetHeight||0)+$("day-bar").offsetHeight+18;
+ setCompactHeader(compactDecision(compactHeader,top,maxScroll,headerHeight));
 }
 function updateScrollFocus(){
- scrollFrame=0;if($("map-pane").hidden||$("schedule-pane").hidden)return;
+ scrollFrame=0;if($("map-pane").hidden||$("schedule-pane").hidden)return;updateCompactHeader();
  const panel=$("schedule-pane"),bounds=panel.getBoundingClientRect(),anchor=bounds.top+Math.min(120,bounds.height*.35);
  let best=-1,score=Infinity;
  for(const [i,entry] of rowNodes){const r=entry.row.getBoundingClientRect();if(r.bottom<=bounds.top||r.top>=bounds.bottom)continue;const d=anchor>=r.top&&anchor<=r.bottom?0:Math.min(Math.abs(r.top-anchor),Math.abs(r.bottom-anchor));if(d<score){score=d;best=i}}
@@ -138,7 +168,7 @@ function routeIdentity(stops){return JSON.stringify([active,current().date,stops
 function render(){
  const panel=$("schedule-pane"),scrollTop=panel.scrollTop;
  $("trip").value=state.title;$("date").value=current().date;$("day-title").value=current().title;
- $("days").replaceChildren(...state.days.map((d,i)=>{const b=button(d.date||"DAY "+(i+1),()=>{if(active!==i){active=i;focused=-1;routeInfo.clear();panel.scrollTop=0;render()}});b.className=i===active?"active":"";return b}));
+ $("days").replaceChildren(...state.days.map((d,i)=>{const b=button(d.date||"DAY "+(i+1),()=>{if(active!==i){resetCompactHeader(true);active=i;focused=-1;routeInfo.clear();panel.scrollTop=0;render()}});b.className=i===active?"active":"";return b}));
  $("delete-day").disabled=state.days.length===1;
  $("schedule-edit").hidden=!editing;$("edit-schedule").textContent=editing?"완료":"일정 관리";$("edit-schedule").setAttribute("aria-pressed",String(editing));
  $("collapse-completed").textContent=collapseDone?"완료 펼치기":"완료 접기";$("collapse-completed").setAttribute("aria-pressed",String(collapseDone));
@@ -215,10 +245,12 @@ function renderPlaces(){
 }
 function drawMap(){if($("map-pane").hidden)return;focusMap(focused,false);drawGoogleMap(current().stops.map(s=>({...state.places[s.pid],mode:s.mode,stopUid:s.uid,done:s.done,departureAt:s.departureAt})),activeScope)}
 export function refreshMap(){drawMap()}
-$("draw-routes").onclick=()=>drawRoutes(true);
+$("draw-routes").onclick=()=>{$("map-menu").open=false;void drawRoutes(true)};
+$("restore-header").onclick=()=>resetCompactHeader(true);
+window.addEventListener("resize",()=>{if(!phoneMap())resetCompactHeader();else requestScrollFocus()});
 $("fit-map").onclick=fitMap;
-let mapSize=0;$("map-size").onclick=()=>{mapSize=(mapSize+1)%3;const map=$("map");map.dataset.height=["normal","large","small"][mapSize];$("map-size").textContent=["지도 크기","지도 축소","지도 확대"][mapSize];requestAnimationFrame(()=>{refreshMap();fitMap()})};
-$("follow-map").onclick=()=>{followMap=!followMap;setFollow(followMap);$("follow-map").textContent="자동 이동 "+(followMap?"ON":"OFF");$("follow-map").setAttribute("aria-pressed",String(followMap))};
+let mapSize=0;$("map-size").onclick=()=>{mapSize=(mapSize+1)%3;const map=$("map");map.dataset.height=["normal","large","small"][mapSize];const b=$("map-size");b.title=["지도 높이 · 기본","지도 높이 · 크게","지도 높이 · 작게"][mapSize];b.setAttribute("aria-label",b.title+" (다음 크기로 변경)");requestAnimationFrame(()=>{resizeMap()})};
+$("follow-map").onclick=()=>{followMap=!followMap;setFollow(followMap);$("follow-map").title="지도 자동 이동 "+(followMap?"ON":"OFF");$("follow-map").setAttribute("aria-label",$("follow-map").title);$("follow-map").setAttribute("aria-pressed",String(followMap))};
 $("collapse-completed").onclick=()=>{collapseDone=!collapseDone;render()};
 $("schedule-pane").addEventListener("scroll",requestScrollFocus,{passive:true});
 window.addEventListener("scroll",requestScrollFocus,{passive:true});
@@ -259,8 +291,8 @@ for(const key of ["lat","lon"])$("place-form").elements[key].oninput=()=>{resetA
 $("trip").oninput=e=>{state.title=str(e.target.value,100);save()};
 $("date").oninput=e=>{current().date=str(e.target.value,50);save()};$("date").onchange=()=>render();
 $("day-title").oninput=e=>{current().title=str(e.target.value,100);save()};
-$("add-day").onclick=()=>{state.days.push(day());active=state.days.length-1;save();render()};
-$("delete-day").onclick=()=>{if(state.days.length>1&&confirm("이 날짜의 일정을 삭제할까요?")){state.days.splice(active,1);active=Math.max(0,active-1);save();render()}};
+$("add-day").onclick=()=>{resetCompactHeader(true);state.days.push(day());active=state.days.length-1;save();render()};
+$("delete-day").onclick=()=>{if(state.days.length>1&&confirm("이 날짜의 일정을 삭제할까요?")){resetCompactHeader(true);state.days.splice(active,1);active=Math.max(0,active-1);save();render()}};
 $("place-form").onsubmit=e=>{
  e.preventDefault();const f=new FormData(e.target),name=str(f.get("name"),160).trim();if(!name)return;
  const nameJa=str(f.get("nameJa"),160).trim(),rawPhoto=str(f.get("photoUrl"),2001).trim(),photoUrl=photoURL(rawPhoto);if(rawPhoto&&!photoUrl){alert("HTTPS 이미지 URL을 입력하세요. API 키가 포함된 링크는 사용할 수 없습니다.");return}
