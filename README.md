@@ -1,4 +1,4 @@
-# Trip Planner (v0.6)
+# Trip Planner (v0.7)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
@@ -20,6 +20,183 @@ Enable Google authentication and authorize hanqpark.github.io in Firebase Consol
 - Explicit Save uses a transaction to compare the revision before updating. Clean drafts receive remote snapshots. Dirty drafts are not overwritten; conflicts require backing up and reloading. Offline saves are not supported.
 - Existing local trips remain on the original device until the user explicitly chooses to import them. JSON backups may contain private data; never commit them.
 - Maps use Google Maps JavaScript API, numbered markers, optional user-supplied coordinates and Google Place IDs. Place Search is explicit; route calculation is explicit and limited to 20 legs per request. Google route geometry and place details are not persisted in Firestore. Transit routes use current departure time.
+
+## v0.7 setup (required for Google search and metering)
+1. Enable [Places UI Kit API](https://console.cloud.google.com/apis/library/places-ui-kit.googleapis.com?project=trip-planner-e06e1) in the existing project, and add it to the **Maps browser key** API restrictions. Keep existing restrictions and UID allowlist.
+2. In Firebase Console → Firestore → Rules, insert the following block **inside the existing match /databases/{database}/documents scope**, alongside existing trip and config rules. Keep the existing isAllowedUser() definition. Publish. No document needs manual creation.
+```
+match /mapUsage/{month} {
+  function validCounts(d) {
+    return d.keys().hasAll(['uiKit','pro','essentials','maps','routes'])
+      && d.keys().hasOnly(['uiKit','pro','essentials','maps','routes'])
+      && d.uiKit is int && d.uiKit >= 0 && d.uiKit <= 9000
+      && d.pro is int && d.pro >= 0 && d.pro <= 4500
+      && d.essentials is int && d.essentials >= 0 && d.essentials <= 9000
+      && d.maps is int && d.maps >= 0 && d.maps <= 9000
+      && d.routes is int && d.routes >= 0 && d.routes <= 4500;
+  }
+  function total(d) {
+    return d.uiKit + d.pro + d.essentials + d.maps + d.routes;
+  }
+  allow get: if isAllowedUser() && month.matches('^[0-9]{4}-(0[1-9]|1[0-2]) and image links (v0.6)
+- Places retain the existing Korean `name` field and may include optional `nameJa` and `photoUrl`. Older backups remain compatible; Japanese text is searchable and is preferred for explicit location search when present.
+- Place names and thumbnails in the itinerary and library open a native modal bottom sheet, as do map markers. The selected stop's time, transport mode and note can be edited together with the shared place. Other visits keep their own stop-specific fields.
+- Editing/translating a name or adding a photo preserves the linked location; to move a place, search and choose a new candidate or enter coordinates. Editing the region invalidates the old location.
+- Photos are user-supplied HTTPS image URLs only, with optional explicit preview, lazy thumbnails, no-referrer requests, and category fallback if missing or broken. Use images you have permission to display. External hosts receive image requests and may block hotlinking, change or remove their images. No Firebase Storage, Google Places Photos API, image proxy or image binary storage is used. API-key-bearing URLs and common Google Maps API image endpoints are rejected. URL values are not proof of image ownership or availability.
+- "Apply" in the sheet updates the in-memory trip draft; the top Save button still commits it to Firestore with revision checks. A remote reload can close an unsubmitted sheet, so apply changes before switching devices.
+
+## Place registration
+Enter a user-supplied Korean name, optional Japanese name and optional area/address. Search prefers the Japanese name if present and combines it with the area and requests only `id` from Text Search (Essentials IDs Only, no-charge SKU). At most five unique candidates are shown; the first candidate's address is retrieved automatically via Place Details Essentials (`formattedAddress`), and other candidate addresses are fetched only on explicit inspection. Confirm the exact listing via the Google Maps link if addresses alone are ambiguous. Select a candidate, then save; only the user-entered name/area and Place ID are saved, not the returned address or coordinates. Location lookup for displaying pins uses `location` (Place Details Essentials). The form also permits explicitly confirmed unlinked registration and optional manual coordinates under Advanced settings.
+Existing places can be edited by name, area or location while keeping their itinerary references and notes. Changing name/area invalidates the old location; changing coordinates clears the old Place ID. Legacy backups without an area field remain supported. No Geocoding API or Text Search Pro fields are required. See [Google's Place Class Data Fields](https://developers.google.com/maps/documentation/javascript/place-class-data-fields) and [Text Search](https://developers.google.com/maps/documentation/javascript/place-search) for SKU definitions. Actual billing depends on the project and Google's pricing.
+
+## Maps request optimization
+- User-provided/imported coordinates take precedence over Place Details requests. Missing coordinates are fetched only when needed by the visible map, with duplicate Place IDs sharing in-flight requests. Reuse locations already displayed during a redraw; no persistent Google location cache.
+- Identical in-flight map draws share work; identical completed itineraries reuse the existing map. A map hidden during a request is fitted when shown again.
+- Place Text Search is single-flight; an identical query with results still displayed is not sent again. Editing/resetting the query enables a new request.
+- Route calculation is opt-in, single-flight, and limited to 20 distinct non-zero-length legs. Repeated legs in the same calculation share a request. Successful displayed legs are not requested again for the unchanged itinerary; retry only failed or unprocessed legs. Changing the itinerary clears the displayed route state.
+- No Google-derived coordinates, search results or route geometry are persisted to Firestore or localStorage. These client optimizations reduce routine API calls, not malicious usage; Google Cloud key restrictions, quotas and billing monitoring remain necessary.
+
+## Maps setup
+Enable billing, Maps JavaScript API, Places API (New), and Routes API in Google Cloud. Create a separate browser API key restricted to `https://hanqpark.github.io/*` and the required APIs; set API quotas. In Firestore Console, create document `config/maps` with string field `browserApiKey`. Add the rule below to the existing UID allowlist rules (keep the existing function and trip rules):
+
+```
+match /config/maps {
+  allow get: if isAllowedUser();
+  allow list, write: if false;
+}
+```
+
+After an authorized server-confirmed trip query, the browser uses getDocFromServer to read the config. The key is not committed, synced as itinerary data, or persisted in LocalStorage; the previous device-local key is removed. Both approved users can use the map automatically. A failed config read disables map calls without disabling the itinerary editor. The retry button rereads config; a changed key after SDK initialization requires page reload. Sign-out resets the page runtime. A browser key remains inspectable in client requests and must be restricted. Do not use this approach for server secrets.
+
+## Security
+The actual UID allowlist is maintained in Firebase Console. Grant only the two intended authenticated UIDs access to /trips/{document=**} and read-only document get access to /config/maps; deny everything else. Do not publish actual UIDs or trip data in the repository. The checked-in firestore.rules is the original deny-all bootstrap rule, not the active cloud configuration; do NOT redeploy it over the published allowlist unless intentionally disabling access.
+
+The browser Firebase API key is public configuration. Restrict it to required Firebase APIs and do not use it for unrelated paid APIs. No Admin SDK keys are required.
+
+## Acceptance checks
+1. Approved account can log in and create a test trip, then add and save a stop.
+2. Second approved account can see the saved trip and changes.
+3. Unapproved account receives permission-denied and cannot open planner.
+4. Concurrent edits: second stale save fails rather than overwriting the first.
+5. Delete the test trip, then import real travel data only after access checks pass.
+6. Verify that authorized login hides the login card; trip selection opens Map, with itinerary below it. Switch tabs and dates, filter places, reclassify a place, edit a stop and save. Verify More contains account, backup and map controls. Test on phone and tablet, including map redraw after tab switches.
+7. Confirm an unapproved account cannot reveal the planner or read map config.
+
+## Limitations
+No offline edits persistence, bulk geocoding of legacy places, collaborative merge, or offline map cache. A trip payload is capped at 700 KB. The repository is public; the Firestore rules, not the frontend, protect shared data. Firebase Console and live authenticated behavior must be tested by project owners.
+);
+  allow create: if isAllowedUser() && month.matches('^[0-9]{4}-(0[1-9]|1[0-2]) and image links (v0.6)
+- Places retain the existing Korean `name` field and may include optional `nameJa` and `photoUrl`. Older backups remain compatible; Japanese text is searchable and is preferred for explicit location search when present.
+- Place names and thumbnails in the itinerary and library open a native modal bottom sheet, as do map markers. The selected stop's time, transport mode and note can be edited together with the shared place. Other visits keep their own stop-specific fields.
+- Editing/translating a name or adding a photo preserves the linked location; to move a place, search and choose a new candidate or enter coordinates. Editing the region invalidates the old location.
+- Photos are user-supplied HTTPS image URLs only, with optional explicit preview, lazy thumbnails, no-referrer requests, and category fallback if missing or broken. Use images you have permission to display. External hosts receive image requests and may block hotlinking, change or remove their images. No Firebase Storage, Google Places Photos API, image proxy or image binary storage is used. API-key-bearing URLs and common Google Maps API image endpoints are rejected. URL values are not proof of image ownership or availability.
+- "Apply" in the sheet updates the in-memory trip draft; the top Save button still commits it to Firestore with revision checks. A remote reload can close an unsubmitted sheet, so apply changes before switching devices.
+
+## Place registration
+Enter a user-supplied Korean name, optional Japanese name and optional area/address. Search prefers the Japanese name if present and combines it with the area and requests only `id` from Text Search (Essentials IDs Only, no-charge SKU). At most five unique candidates are shown; the first candidate's address is retrieved automatically via Place Details Essentials (`formattedAddress`), and other candidate addresses are fetched only on explicit inspection. Confirm the exact listing via the Google Maps link if addresses alone are ambiguous. Select a candidate, then save; only the user-entered name/area and Place ID are saved, not the returned address or coordinates. Location lookup for displaying pins uses `location` (Place Details Essentials). The form also permits explicitly confirmed unlinked registration and optional manual coordinates under Advanced settings.
+Existing places can be edited by name, area or location while keeping their itinerary references and notes. Changing name/area invalidates the old location; changing coordinates clears the old Place ID. Legacy backups without an area field remain supported. No Geocoding API or Text Search Pro fields are required. See [Google's Place Class Data Fields](https://developers.google.com/maps/documentation/javascript/place-class-data-fields) and [Text Search](https://developers.google.com/maps/documentation/javascript/place-search) for SKU definitions. Actual billing depends on the project and Google's pricing.
+
+## Maps request optimization
+- User-provided/imported coordinates take precedence over Place Details requests. Missing coordinates are fetched only when needed by the visible map, with duplicate Place IDs sharing in-flight requests. Reuse locations already displayed during a redraw; no persistent Google location cache.
+- Identical in-flight map draws share work; identical completed itineraries reuse the existing map. A map hidden during a request is fitted when shown again.
+- Place Text Search is single-flight; an identical query with results still displayed is not sent again. Editing/resetting the query enables a new request.
+- Route calculation is opt-in, single-flight, and limited to 20 distinct non-zero-length legs. Repeated legs in the same calculation share a request. Successful displayed legs are not requested again for the unchanged itinerary; retry only failed or unprocessed legs. Changing the itinerary clears the displayed route state.
+- No Google-derived coordinates, search results or route geometry are persisted to Firestore or localStorage. These client optimizations reduce routine API calls, not malicious usage; Google Cloud key restrictions, quotas and billing monitoring remain necessary.
+
+## Maps setup
+Enable billing, Maps JavaScript API, Places API (New), and Routes API in Google Cloud. Create a separate browser API key restricted to `https://hanqpark.github.io/*` and the required APIs; set API quotas. In Firestore Console, create document `config/maps` with string field `browserApiKey`. Add the rule below to the existing UID allowlist rules (keep the existing function and trip rules):
+
+```
+match /config/maps {
+  allow get: if isAllowedUser();
+  allow list, write: if false;
+}
+```
+
+After an authorized server-confirmed trip query, the browser uses getDocFromServer to read the config. The key is not committed, synced as itinerary data, or persisted in LocalStorage; the previous device-local key is removed. Both approved users can use the map automatically. A failed config read disables map calls without disabling the itinerary editor. The retry button rereads config; a changed key after SDK initialization requires page reload. Sign-out resets the page runtime. A browser key remains inspectable in client requests and must be restricted. Do not use this approach for server secrets.
+
+## Security
+The actual UID allowlist is maintained in Firebase Console. Grant only the two intended authenticated UIDs access to /trips/{document=**} and read-only document get access to /config/maps; deny everything else. Do not publish actual UIDs or trip data in the repository. The checked-in firestore.rules is the original deny-all bootstrap rule, not the active cloud configuration; do NOT redeploy it over the published allowlist unless intentionally disabling access.
+
+The browser Firebase API key is public configuration. Restrict it to required Firebase APIs and do not use it for unrelated paid APIs. No Admin SDK keys are required.
+
+## Acceptance checks
+1. Approved account can log in and create a test trip, then add and save a stop.
+2. Second approved account can see the saved trip and changes.
+3. Unapproved account receives permission-denied and cannot open planner.
+4. Concurrent edits: second stale save fails rather than overwriting the first.
+5. Delete the test trip, then import real travel data only after access checks pass.
+6. Verify that authorized login hides the login card; trip selection opens Map, with itinerary below it. Switch tabs and dates, filter places, reclassify a place, edit a stop and save. Verify More contains account, backup and map controls. Test on phone and tablet, including map redraw after tab switches.
+7. Confirm an unapproved account cannot reveal the planner or read map config.
+
+## Limitations
+No offline edits persistence, bulk geocoding of legacy places, collaborative merge, or offline map cache. A trip payload is capped at 700 KB. The repository is public; the Firestore rules, not the frontend, protect shared data. Firebase Console and live authenticated behavior must be tested by project owners.
+)
+    && validCounts(request.resource.data) && total(request.resource.data) == 1;
+  allow update: if isAllowedUser() && month.matches('^[0-9]{4}-(0[1-9]|1[0-2]) and image links (v0.6)
+- Places retain the existing Korean `name` field and may include optional `nameJa` and `photoUrl`. Older backups remain compatible; Japanese text is searchable and is preferred for explicit location search when present.
+- Place names and thumbnails in the itinerary and library open a native modal bottom sheet, as do map markers. The selected stop's time, transport mode and note can be edited together with the shared place. Other visits keep their own stop-specific fields.
+- Editing/translating a name or adding a photo preserves the linked location; to move a place, search and choose a new candidate or enter coordinates. Editing the region invalidates the old location.
+- Photos are user-supplied HTTPS image URLs only, with optional explicit preview, lazy thumbnails, no-referrer requests, and category fallback if missing or broken. Use images you have permission to display. External hosts receive image requests and may block hotlinking, change or remove their images. No Firebase Storage, Google Places Photos API, image proxy or image binary storage is used. API-key-bearing URLs and common Google Maps API image endpoints are rejected. URL values are not proof of image ownership or availability.
+- "Apply" in the sheet updates the in-memory trip draft; the top Save button still commits it to Firestore with revision checks. A remote reload can close an unsubmitted sheet, so apply changes before switching devices.
+
+## Place registration
+Enter a user-supplied Korean name, optional Japanese name and optional area/address. Search prefers the Japanese name if present and combines it with the area and requests only `id` from Text Search (Essentials IDs Only, no-charge SKU). At most five unique candidates are shown; the first candidate's address is retrieved automatically via Place Details Essentials (`formattedAddress`), and other candidate addresses are fetched only on explicit inspection. Confirm the exact listing via the Google Maps link if addresses alone are ambiguous. Select a candidate, then save; only the user-entered name/area and Place ID are saved, not the returned address or coordinates. Location lookup for displaying pins uses `location` (Place Details Essentials). The form also permits explicitly confirmed unlinked registration and optional manual coordinates under Advanced settings.
+Existing places can be edited by name, area or location while keeping their itinerary references and notes. Changing name/area invalidates the old location; changing coordinates clears the old Place ID. Legacy backups without an area field remain supported. No Geocoding API or Text Search Pro fields are required. See [Google's Place Class Data Fields](https://developers.google.com/maps/documentation/javascript/place-class-data-fields) and [Text Search](https://developers.google.com/maps/documentation/javascript/place-search) for SKU definitions. Actual billing depends on the project and Google's pricing.
+
+## Maps request optimization
+- User-provided/imported coordinates take precedence over Place Details requests. Missing coordinates are fetched only when needed by the visible map, with duplicate Place IDs sharing in-flight requests. Reuse locations already displayed during a redraw; no persistent Google location cache.
+- Identical in-flight map draws share work; identical completed itineraries reuse the existing map. A map hidden during a request is fitted when shown again.
+- Place Text Search is single-flight; an identical query with results still displayed is not sent again. Editing/resetting the query enables a new request.
+- Route calculation is opt-in, single-flight, and limited to 20 distinct non-zero-length legs. Repeated legs in the same calculation share a request. Successful displayed legs are not requested again for the unchanged itinerary; retry only failed or unprocessed legs. Changing the itinerary clears the displayed route state.
+- No Google-derived coordinates, search results or route geometry are persisted to Firestore or localStorage. These client optimizations reduce routine API calls, not malicious usage; Google Cloud key restrictions, quotas and billing monitoring remain necessary.
+
+## Maps setup
+Enable billing, Maps JavaScript API, Places API (New), and Routes API in Google Cloud. Create a separate browser API key restricted to `https://hanqpark.github.io/*` and the required APIs; set API quotas. In Firestore Console, create document `config/maps` with string field `browserApiKey`. Add the rule below to the existing UID allowlist rules (keep the existing function and trip rules):
+
+```
+match /config/maps {
+  allow get: if isAllowedUser();
+  allow list, write: if false;
+}
+```
+
+After an authorized server-confirmed trip query, the browser uses getDocFromServer to read the config. The key is not committed, synced as itinerary data, or persisted in LocalStorage; the previous device-local key is removed. Both approved users can use the map automatically. A failed config read disables map calls without disabling the itinerary editor. The retry button rereads config; a changed key after SDK initialization requires page reload. Sign-out resets the page runtime. A browser key remains inspectable in client requests and must be restricted. Do not use this approach for server secrets.
+
+## Security
+The actual UID allowlist is maintained in Firebase Console. Grant only the two intended authenticated UIDs access to /trips/{document=**} and read-only document get access to /config/maps; deny everything else. Do not publish actual UIDs or trip data in the repository. The checked-in firestore.rules is the original deny-all bootstrap rule, not the active cloud configuration; do NOT redeploy it over the published allowlist unless intentionally disabling access.
+
+The browser Firebase API key is public configuration. Restrict it to required Firebase APIs and do not use it for unrelated paid APIs. No Admin SDK keys are required.
+
+## Acceptance checks
+1. Approved account can log in and create a test trip, then add and save a stop.
+2. Second approved account can see the saved trip and changes.
+3. Unapproved account receives permission-denied and cannot open planner.
+4. Concurrent edits: second stale save fails rather than overwriting the first.
+5. Delete the test trip, then import real travel data only after access checks pass.
+6. Verify that authorized login hides the login card; trip selection opens Map, with itinerary below it. Switch tabs and dates, filter places, reclassify a place, edit a stop and save. Verify More contains account, backup and map controls. Test on phone and tablet, including map redraw after tab switches.
+7. Confirm an unapproved account cannot reveal the planner or read map config.
+
+## Limitations
+No offline edits persistence, bulk geocoding of legacy places, collaborative merge, or offline map cache. A trip payload is capped at 700 KB. The repository is public; the Firestore rules, not the frontend, protect shared data. Firebase Console and live authenticated behavior must be tested by project owners.
+)
+    && validCounts(request.resource.data) && validCounts(resource.data)
+    && request.resource.data.uiKit >= resource.data.uiKit
+    && request.resource.data.pro >= resource.data.pro
+    && request.resource.data.essentials >= resource.data.essentials
+    && request.resource.data.maps >= resource.data.maps
+    && request.resource.data.routes >= resource.data.routes
+    && total(request.resource.data) == total(resource.data) + 1;
+  allow list, delete: if false;
+}
+```
+3. Reload the app or use More → API usage → Refresh. The first reserved request creates the month's document. Before permission is granted, the new search is disabled; legacy maps/IDs-only search remain available with a visible unmetered warning. After metering is connected, reservations fail closed when the transaction fails or the cap is reached. Keep Cloud API quotas as an independent backstop.
+
+### Google place search and usage model
+- Explicit search creates an Essentials `gmp-place-search` element, up to 5 selectable results, with Google's own attribution and media. Selecting a result saves the user's search term as an editable alias and the Place ID, and opens an Essentials compact details card plus two live localized Place Details Pro name requests. Manual fields remain available. Existing saved places can display live details on demand. Google-provided business names, address, media, and category are not copied into the Firestore payload. The app's own category remains user-selected; no automatic persistent category classification. No scraping, Photos API, Storage, Advanced UI Kit or Text Search Pro.
+- Every app-initiated billable request is conservatively reserved before submission (including failed or canceled requests). UI Kit search and detail share one bucket; Pro name calls share another. Map constructor, Essentials lookups and route attempts are counted separately. Route modes share a conservative 4,500 app cap rather than a claimed precise billing SKU. IDs-only search is free and not counted.
+- Monthly partition uses America/Los_Angeles via the device clock. Free caps and the 90% app caps are displayed separately. Firestore transaction prevents two legitimate clients from losing increments, and rules prevent counter resets/decreases. Snapshot updates from the other device are displayed. Counters exclude earlier versions, direct API key use, other applications/projects and Google widget-internal extra requests, and are not official billable event counts. Client-side metering and rules cannot enforce a global Google billing hard cap. Budget alerts and service quotas are still required. Rule deployment and live usage must be verified in your project. The Google account's billing usage resets on the first of the month at midnight Pacific time.
+- Share-link resolution, automatic background enrichment and official Cloud Billing reconciliation are deferred. No Cloud Functions or server key required for this version.
 
 ## Bilingual place cards and image links (v0.6)
 - Places retain the existing Korean `name` field and may include optional `nameJa` and `photoUrl`. Older backups remain compatible; Japanese text is searchable and is preferred for explicit location search when present.
