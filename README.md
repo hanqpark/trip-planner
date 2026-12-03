@@ -1,4 +1,4 @@
-# Trip Planner (v0.8.4)
+# Trip Planner (v0.8.5)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
@@ -6,7 +6,12 @@ Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 Settings → Pages → Deploy from a branch → main → / (root).
 Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
 
-## v0.8.4 map focus and public image lookup
+## v0.8.5 public photo recovery
+- A provider-specific throttle or outage no longer disables the other photo sources. Openverse is followed by an exact Wikipedia article's freely licensed representative file for non-business places, then Commons image search with alternate name queries. Commons independently verifies the selected article photo's license and attribution. Older HTTP Creative Commons license links are normalized to HTTPS.
+- Visible cards show a useful reason and a retry action when automatic search or image loading fails. A failed thumbnail can fall back to the verified original image. Existing manually entered photo URLs retain priority.
+- Search metadata and outcomes stay in memory; requests are still bounded per provider and at most two jobs run at once. No Google Photos requests, storage, or Firestore changes. Exact-title article fallback uses MediaWiki PageImages and Imageinfo. Actual API connectivity and device rendering require live verification.
+
+## v0.8.4 map focus and public image lookup (historical)
 - Automatic focus centers the active place at zoom 16 after the existing 200 ms debounce. Manual zoom persists until the next focus change; follow OFF and fit-all behavior remain. No new Google Maps requests.
 - The viewport allows native pan/scroll while the interactive map handles pinch. A non-passive iOS multi-touch fallback only blocks viewport pinch outside the map while the planner is open; the viewport meta tag remains scalable. Actual iOS behavior requires testing.
 - Manual HTTPS photo URLs take priority. Missing photos trigger visible-card-only Openverse search and Wikimedia Commons fallback, with no Google Places Photos, API keys, Firebase Storage, Cloud Functions, or saved photo metadata. The query sends the public place name (Japanese preferred) and region; matching checks Japanese and Korean aliases. For businesses, region evidence is required. Unknown or unsuitable results leave the category icon.
