@@ -1,10 +1,22 @@
-# Trip Planner (v0.7)
+# Trip Planner (v0.8)
 
 Mobile-friendly shared travel planner on GitHub Pages. No build step; use HTTPS.
 
 ## Deploy
 Settings → Pages → Deploy from a branch → main → / (root).
 Enable Google authentication and authorize hanqpark.github.io in Firebase Console.
+
+## v0.8 mobile map and travel routes
+- On phone-sized portrait screens, the map and trip/date selector stay above an independently scrollable itinerary. Map height has three sizes; use Hide map to switch to the schedule-only tab. Larger screens retain the responsive layout.
+- Green numbered pins, gray completed pins, an enlarged selected pin, and a name label replace default red markers. Scrolling highlights the active stop and optionally pans only when it is outside the map bounds. Pin clicks scroll to the corresponding schedule row. Fit map restores the full day's extent.
+- Place names/photos open Google Maps, with Place ID when available, or coordinates/name/region fallback. Separate Edit buttons open the existing sheet. Directions omit origin so Google Maps can use the device's current location, and pass the chosen travel mode. No app geolocation permission or Routes call is required for external navigation. The first uncompleted stop has a shortcut.
+- The selected day's actual routes are requested automatically only when shared usage metering is connected. Before the v0.7 usage rules are published, manual legacy route calculation remains available but is unmetered. One sequential request per distinct nonzero leg, at most 20 legs per batch. Explicit refresh retries failed legs, or refreshes all when all are successful. Failed/unqueried legs use gray dashed lines.
+- Route steps use walking dashed lines, transit line colors where provided, and distinct fallback bus/rail/driving colors. The selected incoming leg is emphasized; station labels, line names and durations are shown for that leg. Expand each movement card for stops, direction, distance, transfer count, estimated wait and fare when present. Route totals use the API's duration; estimated transfer waiting time uses returned arrival/departure timestamps minus known walking time. Missing information is not invented. Transit departure defaults to the time of the request; optionally enter a timezone-qualified planned departure (e.g. 2026-12-05T10:30+09:00) in the destination stop editor. Google only supports transit dates from 7 days ago to 100 days ahead. Live navigation in Google Maps can differ.
+- Route response fields are path, durationMillis, distanceMeters, legs, warnings and (transit only) localizedValues. Driving explicitly uses TRAFFIC_UNAWARE. No toll/traffic/route optimization extras. The existing conservative aggregate Routes limit of 4,500/month is unchanged; verify actual billing SKUs and quotas in Google Cloud.
+- No persistence of Google-derived routes or transit data. Reuse only displayed day's existing route summaries and geometry in memory; preserve unchanged legs across itinerary edits. Scrolling, completion checks, label/photo edits do not initiate fresh route calculations. Switching trips clears this view data.
+- The itinerary management mode includes drag handles (mouse or touch) and up/down controls, and completed stops can be collapsed without changing their order. The new optional departureAt field is backward-compatible; save still requires the top Save button. Existing UI Kit search, user-authored place fields, authorization and usage rules remain intact.
+- Local JavaScript/CSS imports have a version suffix to prevent mixed-version browser caches. This does not itself trigger GitHub Pages deployment. Check Pages Actions and compare the actual deployed header with V0.8; the main branch alone is not deployment confirmation.
+- Google references: [Routes JS API](https://developers.google.com/maps/documentation/javascript/reference/route), [transit routes](https://developers.google.com/maps/documentation/javascript/routes/route-transit), [billing](https://developers.google.com/maps/documentation/javascript/usage-and-billing), [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started).
 
 ## Mobile UI
 - Compact header and shared trip selector; the login card is hidden only after server-confirmed authorization. Account controls move to More and return to login on access loss.
